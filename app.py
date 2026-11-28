@@ -14,6 +14,8 @@ import base64
 import hashlib
 import uuid
 import json
+import time
+import html
 from PIL import Image
 import io
 import zipfile
@@ -321,6 +323,65 @@ KHAS_PURCHASE_MASTER_DB = "danwol_khas_chemical_purchase_master.csv"
 KHAS_USAGE_MASTER_DB = "danwol_khas_chemical_usage_master.csv"
 AUTH_DB_FILE = "user_auth_db.json"
 SYSTEM_CONFIG_FILE = "system_config.json"
+
+AUDIT_LOG_FILE = "system_audit_log.csv"
+KB_SNAPSHOT_DIR = os.path.join(TBM_RECORD_DIR, "kb_snapshots")
+if not os.path.exists(KB_SNAPSHOT_DIR):
+    os.makedirs(KB_SNAPSHOT_DIR)
+
+def safe_join_path(base_dir, filename):
+    """Path Traversal(../ 탈출) 공격 완벽 차단"""
+    s_fn = sanitize_filename(filename)
+    full_path = os.path.abspath(os.path.join(base_dir, s_fn))
+    abs_base = os.path.abspath(base_dir)
+    if not full_path.startswith(abs_base):
+        raise ValueError("비정상적인 파일 경로 접근이 감지되었습니다.")
+    return full_path
+
+def log_audit_event(action, user_name, detail=""):
+    """모든 주요 접근·로그인·삭제 이력을 감사 로그에 영구 저장"""
+    now_str = datetime.datetime.now(KST).strftime('%Y-%m-%d %H:%M:%S')
+    log_entry = pd.DataFrame([{
+        "일시": now_str,
+        "작업구분": str(action),
+        "사용자": str(user_name),
+        "상세내역": str(detail)
+    }])
+    if os.path.exists(AUDIT_LOG_FILE):
+        try:
+            log_entry.to_csv(AUDIT_LOG_FILE, mode='a', header=False, index=False, encoding='utf-8-sig')
+            return
+        except Exception:
+            pass
+    log_entry.to_csv(AUDIT_LOG_FILE, index=False, encoding='utf-8-sig')
+
+def validate_uploaded_file(uploaded_file, allowed_types, max_mb=200):
+    """파일 크기(기본 200MB) 및 확장자/매직바이트 위장 공격 검증"""
+    if uploaded_file is None:
+        return False, "파일이 없습니다."
+    raw_bytes = uploaded_file.getvalue() if hasattr(uploaded_file, 'getvalue') else uploaded_file.read()
+    if not raw_bytes:
+        return False, "빈 파일입니다."
+    sz_mb = len(raw_bytes) / (1024 * 1024)
+    if sz_mb > max_mb:
+        return False, f"파일 용량이 너무 큽니다. (최대 {max_mb}MB 이하만 허용, 현재: {sz_mb:.1f}MB)"
+
+    fname = getattr(uploaded_file, 'name', '')
+    ext = os.path.splitext(fname)[1].lower().strip('.')
+    if ext not in allowed_types:
+        return False, f"허용되지 않은 파일 형식입니다. (허용: {', '.join(allowed_types)})"
+
+    if ext in ['png'] and not raw_bytes.startswith(b'\x89PNG\r\n\x1a\n'):
+        return False, "위조된 PNG 이미지 파일입니다."
+    if ext in ['jpg', 'jpeg'] and not raw_bytes.startswith(b'\xff\xd8\xff'):
+        return False, "위조된 JPEG 이미지 파일입니다."
+    if ext in ['xlsx', 'docx', 'hwpx'] and not raw_bytes.startswith(b'PK\x03\x04'):
+        return False, "위조된 ZIP 기반 오피스 문서 파일입니다."
+    if ext in ['pdf'] and not raw_bytes.startswith(b'%PDF'):
+        return False, "위조된 PDF 파일입니다."
+
+    return True, "검증 통과"
+
 
 ALL_STORAGE_DIRS = {
     "월별 공인 엑셀 보관함 (monthly_khas_records)": KHAS_RECORD_DIR,
@@ -2144,12 +2205,12 @@ def build_inspection_doc_html(
       </thead>
       <tbody>
         <tr>
-          <td>{dot_date}</td>
-          <td>{facility_name}</td>
-          <td>{chemical_name}</td>
-          <td>{qty_str}</td>
-          <td>{inspector_with_seal}</td>
-          <td>{remark_str}</td>
+          <td>{html.escape(str(dot_date))}</td>
+          <td>{html.escape(str(facility_name))}</td>
+          <td>{html.escape(str(chemical_name))}</td>
+          <td>{html.escape(str(qty_str))}</td>
+          <td>{html.escape(str(inspector_with_seal))}</td>
+          <td>{html.escape(str(remark_str))}</td>
         </tr>
         <tr>
           <td colspan="3" style="font-weight:700; background:#fafafa;">합 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 계</td>
@@ -2734,7 +2795,11 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-if st.session_state.get("user_role") == "admin":
+is_super_admin_top = (
+    st.session_state.get("user_role") == "admin"
+    and st.session_state.get("user_name") == "최고관리자"
+)
+if is_super_admin_top:
     _df_unread_n = get_unread_login_notifications()
     if not _df_unread_n.empty:
         with st.expander(f"🔔 신규 사용자 로그인 알림 ({len(_df_unread_n)}건) — 클릭하여 확인", expanded=True):
