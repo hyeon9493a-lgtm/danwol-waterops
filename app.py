@@ -391,6 +391,7 @@ ALL_STORAGE_DIRS = {
     "약품 입출고 증빙 보관소 (chemical_records)": CHEMICAL_RECORD_DIR,
     "약품검수확인서 영구 보관함 (inspection_confirm_records)": INSPECTION_RECORD_DIR,
     "고장사진·점검영상 보관소 (media_records)": MEDIA_RECORD_DIR,
+    "순회점검·전력검침 공인문서 보관소 (patrol_records)": PATROL_RECORD_DIR,
 }
 
 ALL_MASTER_DBS = {
@@ -402,10 +403,17 @@ ALL_MASTER_DBS = {
     "약품검수확인서 영구 마스터 DB": CHEMICAL_INSPECTION_DB,
     "하수도 공인 약품구매 마스터 DB": KHAS_PURCHASE_MASTER_DB,
     "하수도 공인 약품사용 마스터 DB": KHAS_USAGE_MASTER_DB,
-    "고장사진·점검영상 기록 인덱스 DB": MEDIA_INDEX_DB
+    "고장사진·점검영상 기록 인덱스 DB": MEDIA_INDEX_DB,
+    "설비 고장이력 마스터 DB": "danwol_equip_failure_master.csv",
+    "예방정비(PM) 스케줄 마스터 DB": "danwol_pm_schedule_master.csv",
+    "현장 예비품(자재) 재고 마스터 DB": "danwol_spare_parts_master.csv",
+    "강우 비상대응 기록 마스터 DB": "danwol_rain_response_master.csv",
+    "법정검사·민원 일정 마스터 DB": "danwol_compliance_schedule_master.csv",
+    "소규모·개인하수 순회점검 및 전력량계 검침 마스터 DB": "danwol_patrol_checklist_master.csv"
 }
 
-for p in [KHAS_RECORD_DIR, TBM_RECORD_DIR, SIGNATURE_DIR, HWPX_RECORD_DIR, CHEMICAL_RECORD_DIR, INSPECTION_RECORD_DIR, MEDIA_RECORD_DIR]:
+PATROL_RECORD_DIR = "patrol_records"
+for p in [KHAS_RECORD_DIR, TBM_RECORD_DIR, SIGNATURE_DIR, HWPX_RECORD_DIR, CHEMICAL_RECORD_DIR, INSPECTION_RECORD_DIR, MEDIA_RECORD_DIR, PATROL_RECORD_DIR]:
     if not os.path.exists(p): os.makedirs(p)
 
 def sanitize_filename(filename):
@@ -2827,7 +2835,10 @@ menu = st.sidebar.radio(
         "🤖 6. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프레미스)",
         "📝 7. TBM 표준회의록 AI 자동작성/출력 & 보관함",
         "💊 8. 약품 단가·구매·사용 관리 및 약품검수확인서",
-        "🗄️ 9. 통합 영구저장소(보관함·마스터DB) 열람 및 백업 센터"
+        "🗄️ 9. 통합 영구저장소(보관함·마스터DB) 열람 및 백업 센터",
+        "🔧 10. 설비 고장이력 · 예방정비(PM) · 예비품(자재) 통합 센터",
+        "🌧️ 11. 강우 비상대응 & 법정검사·민원 일정 관리",
+        "🏡 12. 소규모·개인하수 순회점검 & 전력량계 검침 관리대장"
     ]
 )
 
@@ -7172,3 +7183,758 @@ elif menu == "🗄️ 9. 통합 영구저장소(보관함·마스터DB) 열람 �
             else:
                 st.info(f"💡 `{target_dir_path}/` 폴더가 비어 있습니다.")
 
+
+
+# -------------------------------------------------------------
+# 10. 설비 고장이력 · 예방정비(PM) · 예비품(자재) 통합 센터 (완전 편집 가능 + 겹침 없는 그래프)
+# -------------------------------------------------------------
+elif menu == "🔧 10. 설비 고장이력 · 예방정비(PM) · 예비품(자재) 통합 센터":
+    st.title("🔧 설비 고장이력 · 예방정비(PM) · 예비품(자재) 통합 센터")
+    st.caption("단월공공하수처리시설(KNR+IPR) 및 소규모 6개소·개인하수 설비의 고장이력, 예방정비(PM) 주기, 예비품 재고를 직접 입력·수정하고 CSV로 영구 저장합니다.")
+
+    FAIL_DB = "danwol_equip_failure_master.csv"
+    PM_DB = "danwol_pm_schedule_master.csv"
+    SPARE_DB = "danwol_spare_parts_master.csv"
+
+    FAIL_COLS = ["고장ID", "발생일", "시설명", "설비명", "고장유형", "정지시간_h", "수리비용_원", "조치상태", "조치내용"]
+    PM_COLS = ["PM_ID", "시설명", "설비명", "정비항목", "주기_일", "최근정비일", "다음정비일", "잔여일수", "담당자", "점검기준"]
+    SPARE_COLS = ["품목ID", "시설명", "품목명", "규격_단위", "현재고", "안전재고", "단가_원", "보관위치", "비고"]
+
+    def _load_or_init_df(db_path, cols, seed_rows):
+        if os.path.exists(db_path):
+            try:
+                df_tmp = pd.read_csv(db_path)
+                for c in cols:
+                    if c not in df_tmp.columns:
+                        df_tmp[c] = ""
+                return df_tmp[cols].copy()
+            except Exception:
+                pass
+        df_seed = pd.DataFrame(seed_rows)[cols]
+        df_seed.to_csv(db_path, index=False, encoding="utf-8-sig")
+        return df_seed
+
+    df_fail_init = _load_or_init_df(FAIL_DB, FAIL_COLS, [
+        {"고장ID": "FL-2026-01", "발생일": "2026-10-02", "시설명": MAIN_PLANT, "설비명": "총인처리 공기압축기 #A", "고장유형": "압력저하·헤드마모", "정지시간_h": 4.5, "수리비용_원": 440000, "조치상태": "완료", "조치내용": "압축기 헤드 교체 및 역세 압력 정상화"},
+        {"고장ID": "FL-2026-02", "발생일": "2026-10-14", "시설명": "삼가리", "설비명": "반응조 레벨스위치(오뚜기)", "고장유형": "접점불량·이물질", "정지시간_h": 2.0, "수리비용_원": 85000, "조치상태": "완료", "조치내용": "오뚜기 센서 세척 및 수위 접점 교정"},
+        {"고장ID": "FL-2026-03", "발생일": "2026-10-22", "시설명": "단월마을", "설비명": "유량조정조 수위계", "고장유형": "센서오염", "정지시간_h": 1.5, "수리비용_원": 0, "조치상태": "완료", "조치내용": "센서 표면 슬러지 제거 및 영점 확인"}
+    ])
+
+    df_pm_init = _load_or_init_df(PM_DB, PM_COLS, [
+        {"PM_ID": "PM-01", "시설명": MAIN_PLANT, "설비명": "송풍기 #1/#2", "정비항목": "벨트장력·필터·베어링 점검", "주기_일": 30, "최근정비일": "2026-10-20", "다음정비일": "2026-11-19", "잔여일수": 10, "담당자": "환경2팀", "점검기준": "진동·소음 양호, 흡입필터 차압 정상"},
+        {"PM_ID": "PM-02", "시설명": MAIN_PLANT, "설비명": "IPR 여과기/워시박스", "정비항목": "역세척 밸브·차압계·메디아 상태", "주기_일": 14, "최근정비일": "2026-10-25", "다음정비일": "2026-11-08", "잔여일수": -1, "담당자": "환경2팀", "점검기준": "여과차압 25kPa 미만 유지"},
+        {"PM_ID": "PM-03", "시설명": "몰운", "설비명": "디켄터 펌프", "정비항목": "토출유량·누수·시퀀스 점검", "주기_일": 30, "최근정비일": "2026-10-15", "다음정비일": "2026-11-14", "잔여일수": 5, "담당자": "순회반", "점검기준": "디캔팅 사이클 정상 작동"}
+    ])
+
+    df_spare_init = _load_or_init_df(SPARE_DB, SPARE_COLS, [
+        {"품목ID": "SP-01", "시설명": MAIN_PLANT, "품목명": "정량펌프 체크밸브/다이어프램", "규격_단위": "SET", "현재고": 4, "안전재고": 3, "단가_원": 95000, "보관위치": "약품동 자재함", "비고": "염철/PAC 펌프 공용"},
+        {"품목ID": "SP-02", "시설명": MAIN_PLANT, "품목명": "수위센서(오뚜기/초음파)", "규격_단위": "EA", "현재고": 2, "안전재고": 3, "단가_원": 140000, "보관위치": "운영동 창고", "비고": "안전재고 미달 주의"},
+        {"품목ID": "SP-03", "시설명": "소규모공통", "품목명": "송풍기 V벨트/흡입필터", "규격_단위": "EA", "현재고": 6, "안전재고": 4, "단가_원": 38000, "보관위치": "공구실 선반", "비고": "소규모 6개소 예비"}
+    ])
+
+    t10_1, t10_2, t10_3 = st.tabs([
+        "🚨 1. 설비 고장이력 등록·수정·분석",
+        "🗓️ 2. 예방정비(PM) 주기 관리·수정",
+        "📦 3. 현장 예비품(자재) 재고 관리·수정"
+    ])
+
+    with t10_1:
+        with st.form("add_fail_form"):
+            fc1, fc2, fc3, fc4 = st.columns(4)
+            with fc1: f_dt = st.date_input("발생일", datetime.date.today(), key="m10_f_dt")
+            with fc2: f_fac = st.selectbox("시설명", [MAIN_PLANT] + SMALL_PLANTS + PRIVATE_PLANTS, key="m10_f_fac")
+            with fc3: f_eq = st.text_input("설비명", placeholder="예: 원심탈수기 #1", key="m10_f_eq")
+            with fc4: f_typ = st.text_input("고장유형", placeholder="예: 슬러지 막힘·과부하", key="m10_f_typ")
+
+            fc5, fc6, fc7 = st.columns(3)
+            with fc5: f_hr = st.number_input("설비 정지시간 (시간)", min_value=0.0, max_value=200.0, value=1.0, step=0.5, key="m10_f_hr")
+            with fc6: f_cost = st.number_input("수리비 (원)", min_value=0, max_value=50000000, value=0, step=10000, key="m10_f_cost")
+            with fc7: f_st = st.selectbox("조치상태", ["조치중", "완료", "부품대기"], key="m10_f_st")
+
+            f_note = st.text_area("고장 원인 및 조치 내용", placeholder="상세 조치 내역을 입력하세요.", height=75, key="m10_f_note")
+            if st.form_submit_button("➕ 고장이력 추가", type="primary", use_container_width=True):
+                new_f_id = f"FL-{datetime.datetime.now(KST).strftime('%Y%m%d%H%M%S')}"
+                df_add_f = pd.DataFrame([{
+                    "고장ID": new_f_id,
+                    "발생일": f_dt.strftime("%Y-%m-%d"),
+                    "시설명": f_fac,
+                    "설비명": f_eq.strip() or "미기재 설비",
+                    "고장유형": f_typ.strip() or "점검필요",
+                    "정지시간_h": float(f_hr),
+                    "수리비용_원": int(f_cost),
+                    "조치상태": f_st,
+                    "조치내용": f_note.strip()
+                }])
+                df_f_comb = pd.concat([df_fail_init, df_add_f], ignore_index=True)
+                df_f_comb.to_csv(FAIL_DB, index=False, encoding="utf-8-sig")
+                log_audit_event("설비 고장이력 추가", st.session_state.get("user_name"), f"ID: {new_f_id}, 설비: {f_eq}")
+                st.success("✅ 고장이력이 저장되었습니다.")
+                st.rerun()
+
+        st.markdown("##### ✏️ 고장이력 표 직접 수정 (행 추가·수정·삭제 후 저장)")
+        ed_fail = st.data_editor(df_fail_init, num_rows="dynamic", use_container_width=True, hide_index=True, key="m10_fail_editor")
+        if st.button("💾 고장이력 수정사항 저장", type="primary", key="m10_save_fail_btn"):
+            ed_fail.to_csv(FAIL_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("설비 고장이력 저장", st.session_state.get("user_name"), f"총 {len(ed_fail)}건")
+            st.success("✅ 고장이력 변경사항이 저장되었습니다.")
+            st.rerun()
+
+        if not ed_fail.empty:
+            df_f_plot = ed_fail.copy()
+            df_f_plot["정지시간_h"] = pd.to_numeric(df_f_plot["정지시간_h"], errors="coerce").fillna(0.0)
+            df_f_plot["라벨"] = df_f_plot["시설명"].astype(str) + " · " + df_f_plot["설비명"].astype(str).str.slice(0, 14)
+            fig_f10 = go.Figure()
+            fig_f10.add_trace(go.Bar(
+                x=df_f_plot["라벨"],
+                y=df_f_plot["정지시간_h"],
+                text=[f"{v:.1f}h" for v in df_f_plot["정지시간_h"]],
+                textposition="outside",
+                marker_color="#0284C7",
+                name="설비 정지시간(h)"
+            ))
+            max_h = max(2.0, float(df_f_plot["정지시간_h"].max()) * 1.25)
+            fig_f10.update_layout(
+                height=390,
+                margin=dict(l=20, r=20, t=55, b=85),
+                plot_bgcolor="#FFFFFF",
+                paper_bgcolor="#FFFFFF",
+                xaxis=dict(title="", tickangle=-25, tickfont=dict(size=11)),
+                yaxis=dict(title="정지시간 (시간)", range=[0, max_h], showgrid=True, gridcolor="#F1F5F9"),
+                showlegend=False
+            )
+            st.plotly_chart(fig_f10, use_container_width=True)
+
+    with t10_2:
+        with st.form("add_pm_form"):
+            pc1, pc2, pc3, pc4 = st.columns(4)
+            with pc1: p_fac = st.selectbox("시설명", [MAIN_PLANT] + SMALL_PLANTS + PRIVATE_PLANTS, key="m10_p_fac")
+            with pc2: p_eq = st.text_input("설비명", placeholder="예: 반송펌프 #1", key="m10_p_eq")
+            with pc3: p_job = st.text_input("정비항목", placeholder="예: 임펠러·절연저항 점검", key="m10_p_job")
+            with pc4: p_cyc = st.number_input("정비주기 (일)", min_value=1, max_value=365, value=30, step=1, key="m10_p_cyc")
+
+            pc5, pc6, pc7 = st.columns(3)
+            with pc5: p_last = st.date_input("최근정비일", datetime.date.today(), key="m10_p_last")
+            with pc6: p_mgr = st.text_input("담당자/반", value="환경2팀", key="m10_p_mgr")
+            with pc7: p_std = st.text_input("점검기준", value="정상 가동 및 이상 진동·발열 없음", key="m10_p_std")
+
+            if st.form_submit_button("➕ 예방정비(PM) 항목 추가", type="primary", use_container_width=True):
+                next_dt = p_last + datetime.timedelta(days=int(p_cyc))
+                rem_d = (next_dt - datetime.date.today()).days
+                new_pm_id = f"PM-{datetime.datetime.now(KST).strftime('%H%M%S')}"
+                df_add_p = pd.DataFrame([{
+                    "PM_ID": new_pm_id,
+                    "시설명": p_fac,
+                    "설비명": p_eq.strip() or "공정설비",
+                    "정비항목": p_job.strip() or "정기점검",
+                    "주기_일": int(p_cyc),
+                    "최근정비일": p_last.strftime("%Y-%m-%d"),
+                    "다음정비일": next_dt.strftime("%Y-%m-%d"),
+                    "잔여일수": int(rem_d),
+                    "담당자": p_mgr.strip() or "환경2팀",
+                    "점검기준": p_std.strip()
+                }])
+                df_p_comb = pd.concat([df_pm_init, df_add_p], ignore_index=True)
+                df_p_comb.to_csv(PM_DB, index=False, encoding="utf-8-sig")
+                log_audit_event("예방정비(PM) 추가", st.session_state.get("user_name"), f"ID: {new_pm_id}, 설비: {p_eq}")
+                st.success("✅ 예방정비 항목이 추가되었습니다.")
+                st.rerun()
+
+        st.markdown("##### ✏️ 예방정비(PM) 스케줄 표 직접 수정")
+        ed_pm = st.data_editor(df_pm_init, num_rows="dynamic", use_container_width=True, hide_index=True, key="m10_pm_editor")
+        if st.button("💾 예방정비 스케줄 저장", type="primary", key="m10_save_pm_btn"):
+            ed_pm.to_csv(PM_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("예방정비(PM) 저장", st.session_state.get("user_name"), f"총 {len(ed_pm)}건")
+            st.success("✅ 예방정비 스케줄이 저장되었습니다.")
+            st.rerun()
+
+    with t10_3:
+        with st.form("add_spare_form"):
+            sc1, sc2, sc3, sc4 = st.columns(4)
+            with sc1: s_fac = st.selectbox("보관 시설", [MAIN_PLANT, "소규모공통"] + SMALL_PLANTS, key="m10_s_fac")
+            with sc2: s_name = st.text_input("품목명", placeholder="예: 마그네틱 교반기 실", key="m10_s_name")
+            with sc3: s_unit = st.text_input("규격/단위", value="EA", key="m10_s_unit")
+            with sc4: s_loc = st.text_input("보관위치", value="자재창고", key="m10_s_loc")
+
+            sc5, sc6, sc7, sc8 = st.columns(4)
+            with sc5: s_cur = st.number_input("현재고", min_value=0, max_value=10000, value=2, step=1, key="m10_s_cur")
+            with sc6: s_safe = st.number_input("안전재고", min_value=0, max_value=10000, value=2, step=1, key="m10_s_safe")
+            with sc7: s_price = st.number_input("단가 (원)", min_value=0, max_value=10000000, value=50000, step=5000, key="m10_s_price")
+            with sc8: s_rmk = st.text_input("비고", value="", key="m10_s_rmk")
+
+            if st.form_submit_button("➕ 예비품 품목 추가", type="primary", use_container_width=True):
+                new_sp_id = f"SP-{datetime.datetime.now(KST).strftime('%H%M%S')}"
+                df_add_s = pd.DataFrame([{
+                    "품목ID": new_sp_id,
+                    "시설명": s_fac,
+                    "품목명": s_name.strip() or "예비자재",
+                    "규격_단위": s_unit.strip() or "EA",
+                    "현재고": int(s_cur),
+                    "안전재고": int(s_safe),
+                    "단가_원": int(s_price),
+                    "보관위치": s_loc.strip(),
+                    "비고": s_rmk.strip()
+                }])
+                df_s_comb = pd.concat([df_spare_init, df_add_s], ignore_index=True)
+                df_s_comb.to_csv(SPARE_DB, index=False, encoding="utf-8-sig")
+                log_audit_event("예비품 추가", st.session_state.get("user_name"), f"ID: {new_sp_id}, 품목: {s_name}")
+                st.success("✅ 예비품이 추가되었습니다.")
+                st.rerun()
+
+        st.markdown("##### ✏️ 예비품 재고 표 직접 수정 (현재고·안전재고 즉시 편집 가능)")
+        ed_spare = st.data_editor(df_spare_init, num_rows="dynamic", use_container_width=True, hide_index=True, key="m10_spare_editor")
+        if st.button("💾 예비품 재고 수정사항 저장", type="primary", key="m10_save_spare_btn"):
+            ed_spare.to_csv(SPARE_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("예비품 재고 저장", st.session_state.get("user_name"), f"총 {len(ed_spare)}건")
+            st.success("✅ 예비품 재고가 저장되었습니다.")
+            st.rerun()
+
+        if not ed_spare.empty:
+            df_sp_p = ed_spare.copy()
+            df_sp_p["현재고"] = pd.to_numeric(df_sp_p["현재고"], errors="coerce").fillna(0)
+            df_sp_p["안전재고"] = pd.to_numeric(df_sp_p["안전재고"], errors="coerce").fillna(0)
+            df_sp_p["품목라벨"] = df_sp_p["품목명"].astype(str).str.slice(0, 16)
+            fig_sp10 = go.Figure()
+            fig_sp10.add_trace(go.Bar(
+                x=df_sp_p["품목라벨"], y=df_sp_p["현재고"],
+                name="현재고", marker_color="#0284C7",
+                text=[str(int(x)) for x in df_sp_p["현재고"]], textposition="outside"
+            ))
+            fig_sp10.add_trace(go.Bar(
+                x=df_sp_p["품목라벨"], y=df_sp_p["안전재고"],
+                name="안전재고", marker_color="#94A3B8",
+                text=[str(int(x)) for x in df_sp_p["안전재고"]], textposition="outside"
+            ))
+            max_sp = max(5, float(max(df_sp_p["현재고"].max(), df_sp_p["안전재고"].max())) * 1.25)
+            fig_sp10.update_layout(
+                barmode="group",
+                height=390,
+                margin=dict(l=20, r=20, t=55, b=80),
+                plot_bgcolor="#FFFFFF",
+                paper_bgcolor="#FFFFFF",
+                xaxis=dict(title="", tickangle=-20, tickfont=dict(size=11)),
+                yaxis=dict(title="수량", range=[0, max_sp], showgrid=True, gridcolor="#F1F5F9"),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0)
+            )
+            st.plotly_chart(fig_sp10, use_container_width=True)
+
+
+# -------------------------------------------------------------
+# 11. 강우 비상대응 · 법정검사/민원 일정 & 소규모·개인하수 순회점검 센터
+# -------------------------------------------------------------
+
+# -------------------------------------------------------------
+# 11. 강우 비상대응 & 법정검사·민원 일정 관리
+# -------------------------------------------------------------
+elif menu == "🌧️ 11. 강우 비상대응 & 법정검사·민원 일정 관리":
+    st.title("🌧️ 강우 비상대응 & 법정검사·민원 일정 관리")
+    st.caption("강우 시 유입량 급증에 따른 우수토실·바이패스·응집제 긴급 조정 기록과, 법정검사·안전점검·민원 대응 일정을 직접 입력·수정하고 저장합니다.")
+
+    RAIN_DB = "danwol_rain_response_master.csv"
+    COMP_DB = "danwol_compliance_schedule_master.csv"
+
+    RAIN_COLS = ["대응ID", "발생일", "강우량_mm", "최대유입량_m3d", "바이패스_여부", "응집제_조정", "협잡물_수거", "조치상태", "특이사항"]
+    COMP_COLS = ["일정ID", "구분", "대상시설", "항목명", "예정일", "완료일", "진행상태", "담당자", "비고"]
+
+    def _load_or_init_m11(db_path, cols, seed_rows):
+        if os.path.exists(db_path):
+            try:
+                df_t = pd.read_csv(db_path)
+                for c in cols:
+                    if c not in df_t.columns:
+                        df_t[c] = ""
+                return df_t[cols].copy()
+            except Exception:
+                pass
+        df_s = pd.DataFrame(seed_rows)[cols]
+        df_s.to_csv(db_path, index=False, encoding="utf-8-sig")
+        return df_s
+
+    df_rain_init = _load_or_init_m11(RAIN_DB, RAIN_COLS, [
+        {
+            "대응ID": "RN-01", "발생일": "2026-09-18", "강우량_mm": 42.0, "최대유입량_m3d": 2380.0,
+            "바이패스_여부": "모니터링", "응집제_조정": "염철/PAC 증량", "협잡물_수거": "완료",
+            "조치상태": "완료", "특이사항": "강우 후 방류수질 기준 이내 안정 유지"
+        }
+    ])
+
+    df_comp_init = _load_or_init_m11(COMP_DB, COMP_COLS, [
+        {"일정ID": "CP-01", "구분": "법정검사", "대상시설": MAIN_PLANT, "항목명": "탈수찌꺼기 성분검사", "예정일": "2026-10-28", "완료일": "2026-10-27", "진행상태": "완료", "담당자": "환경2팀", "비고": "한국환경종합연구원 의뢰"},
+        {"일정ID": "CP-02", "구분": "법정검사", "대상시설": MAIN_PLANT, "항목명": "전기안전 정기점검", "예정일": "2026-11-12", "완료일": "", "진행상태": "예정", "담당자": "전기담당", "비고": "정전일정 협의 필요"},
+        {"일정ID": "CP-03", "구분": "민원/현장", "대상시설": "산음", "항목명": "유입관로 주변 악취·배수 점검", "예정일": "2026-11-05", "완료일": "", "진행상태": "진행중", "담당자": "순회반", "비고": "주민 문의사항 사전 점검"}
+    ])
+
+    t11_1, t11_2 = st.tabs([
+        "🌧️ 1. 강우 비상대응 기록·수정",
+        "📅 2. 법정검사·민원 일정 관리·수정"
+    ])
+
+    with t11_1:
+        with st.form("add_rain_form"):
+            rc1, rc2, rc3, rc4 = st.columns(4)
+            with rc1: r_dt = st.date_input("발생일", datetime.date.today(), key="m11_r_dt")
+            with rc2: r_mm = st.number_input("강우량 (mm)", min_value=0.0, max_value=500.0, value=25.0, step=1.0, key="m11_r_mm")
+            with rc3: r_fl = st.number_input("최대유입량 (㎥/일)", min_value=0.0, max_value=10000.0, value=2100.0, step=10.0, key="m11_r_fl")
+            with rc4: r_byp = st.selectbox("우수토실/바이패스", ["미발생", "모니터링", "일부월류"], key="m11_r_byp")
+
+            rc5, rc6, rc7, rc8 = st.columns(4)
+            with rc5: r_ch = st.text_input("응집제/공정 조치", value="IPR 응집제 주입률 연동 조정", key="m11_r_ch")
+            with rc6: r_sc = st.selectbox("협잡물/스크린 수거", ["완료", "조치중", "해당없음"], key="m11_r_sc")
+            with rc7: r_st = st.selectbox("조치상태", ["완료", "조치중", "모니터링"], key="m11_r_st")
+            with rc8: r_nt = st.text_input("특이사항", value="", key="m11_r_nt")
+
+            if st.form_submit_button("➕ 강우 대응 기록 추가", type="primary", use_container_width=True):
+                new_r_id = f"RN-{datetime.datetime.now(KST).strftime('%H%M%S')}"
+                df_add_r = pd.DataFrame([{
+                    "대응ID": new_r_id,
+                    "발생일": r_dt.strftime("%Y-%m-%d"),
+                    "강우량_mm": float(r_mm),
+                    "최대유입량_m3d": float(r_fl),
+                    "바이패스_여부": r_byp,
+                    "응집제_조정": r_ch.strip(),
+                    "협잡물_수거": r_sc,
+                    "조치상태": r_st,
+                    "특이사항": r_nt.strip()
+                }])
+                df_r_comb = pd.concat([df_rain_init, df_add_r], ignore_index=True)
+                df_r_comb.to_csv(RAIN_DB, index=False, encoding="utf-8-sig")
+                log_audit_event("강우 대응 기록 추가", st.session_state.get("user_name"), f"ID: {new_r_id}, 강우: {r_mm}mm")
+                st.success("✅ 강우 대응 기록이 저장되었습니다.")
+                st.rerun()
+
+        st.markdown("##### ✏️ 강우 대응 기록 표 직접 수정")
+        ed_rain = st.data_editor(df_rain_init, num_rows="dynamic", use_container_width=True, hide_index=True, key="m11_rain_editor")
+        if st.button("💾 강우 대응 기록 저장", type="primary", key="m11_save_rain_btn"):
+            ed_rain.to_csv(RAIN_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("강우 대응 기록 저장", st.session_state.get("user_name"), f"총 {len(ed_rain)}건")
+            st.success("✅ 강우 대응 기록이 저장되었습니다.")
+            st.rerun()
+
+        if not ed_rain.empty:
+            df_rp = ed_rain.copy()
+            df_rp["강우량_mm"] = pd.to_numeric(df_rp["강우량_mm"], errors="coerce").fillna(0.0)
+            df_rp["최대유입량_m3d"] = pd.to_numeric(df_rp["최대유입량_m3d"], errors="coerce").fillna(0.0)
+            fig_r11 = make_subplots(specs=[[{"secondary_y": True}]])
+            fig_r11.add_trace(
+                go.Bar(
+                    x=df_rp["발생일"], y=df_rp["강우량_mm"],
+                    name="강우량(mm)", marker_color="#38BDF8",
+                    text=[f"{v:.0f}mm" for v in df_rp["강우량_mm"]],
+                    textposition="outside"
+                ),
+                secondary_y=False
+            )
+            fig_r11.add_trace(
+                go.Scatter(
+                    x=df_rp["발생일"], y=df_rp["최대유입량_m3d"],
+                    name="최대유입량(㎥/일)", mode="lines+markers",
+                    line=dict(color="#0284C7", width=2.8)
+                ),
+                secondary_y=True
+            )
+            max_mm = max(20.0, float(df_rp["강우량_mm"].max()) * 1.3)
+            max_fl = max(500.0, float(df_rp["최대유입량_m3d"].max()) * 1.25)
+            fig_r11.update_layout(
+                height=390,
+                margin=dict(l=20, r=20, t=60, b=45),
+                plot_bgcolor="#FFFFFF",
+                paper_bgcolor="#FFFFFF",
+                hovermode="x unified",
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0)
+            )
+            fig_r11.update_yaxes(title_text="강우량 (mm)", range=[0, max_mm], showgrid=True, gridcolor="#F1F5F9", secondary_y=False)
+            fig_r11.update_yaxes(title_text="최대유입량 (㎥/일)", range=[0, max_fl], showgrid=False, secondary_y=True)
+            st.plotly_chart(fig_r11, use_container_width=True)
+
+    with t11_2:
+        with st.form("add_comp_form"):
+            cc1, cc2, cc3, cc4 = st.columns(4)
+            with cc1: c_grp = st.selectbox("구분", ["법정검사", "민원/현장", "안전/교육"], key="m11_c_grp")
+            with cc2: c_fac = st.selectbox("대상시설", [MAIN_PLANT] + SMALL_PLANTS + PRIVATE_PLANTS, key="m11_c_fac")
+            with cc3: c_job = st.text_input("항목명", placeholder="예: 방류수 수질 자가측정", key="m11_c_job")
+            with cc4: c_due = st.date_input("예정일", datetime.date.today(), key="m11_c_due")
+
+            cc5, cc6, cc7 = st.columns(3)
+            with cc5: c_st = st.selectbox("진행상태", ["예정", "진행중", "완료"], key="m11_c_st")
+            with cc6: c_mgr = st.text_input("담당자", value=st.session_state.get("user_name", "환경2팀"), key="m11_c_mgr")
+            with cc7: c_rmk = st.text_input("비고", value="", key="m11_c_rmk")
+
+            if st.form_submit_button("➕ 법정검사/민원 일정 추가", type="primary", use_container_width=True):
+                new_c_id = f"CP-{datetime.datetime.now(KST).strftime('%H%M%S')}"
+                df_add_c = pd.DataFrame([{
+                    "일정ID": new_c_id,
+                    "구분": c_grp,
+                    "대상시설": c_fac,
+                    "항목명": c_job.strip() or "점검일정",
+                    "예정일": c_due.strftime("%Y-%m-%d"),
+                    "완료일": datetime.date.today().strftime("%Y-%m-%d") if c_st == "완료" else "",
+                    "진행상태": c_st,
+                    "담당자": c_mgr.strip(),
+                    "비고": c_rmk.strip()
+                }])
+                df_c_comb = pd.concat([df_comp_init, df_add_c], ignore_index=True)
+                df_c_comb.to_csv(COMP_DB, index=False, encoding="utf-8-sig")
+                log_audit_event("법정검사/민원 일정 추가", st.session_state.get("user_name"), f"ID: {new_c_id}, 항목: {c_job}")
+                st.success("✅ 일정이 추가되었습니다.")
+                st.rerun()
+
+        st.markdown("##### ✏️ 법정검사·민원 일정 표 직접 수정")
+        ed_comp = st.data_editor(df_comp_init, num_rows="dynamic", use_container_width=True, hide_index=True, key="m11_comp_editor")
+        if st.button("💾 법정검사/민원 일정 저장", type="primary", key="m11_save_comp_btn"):
+            ed_comp.to_csv(COMP_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("법정검사/민원 일정 저장", st.session_state.get("user_name"), f"총 {len(ed_comp)}건")
+            st.success("✅ 일정 변경사항이 저장되었습니다.")
+            st.rerun()
+
+
+# -------------------------------------------------------------
+# 12. 소규모·개인하수 순회점검 & 전력량계 검침 관리대장 (독립 메뉴)
+# -------------------------------------------------------------
+elif menu == "🏡 12. 소규모·개인하수 순회점검 & 전력량계 검침 관리대장":
+    st.title("🏡 소규모 · 개인하수 순회점검 & 전력량계 검침 관리대장")
+    st.caption("소규모 6개소(산음·삼가리·진목·몰운·단월마을·당의) 및 개인하수 6개소(석산리·음지·양지·복지회관·인이피·돌고개)의 현장 순회점검과 전력량계 검침(kWh)을 기록하고, 한글(HWPX)·PDF·엑셀(XLSX)로 다운로드·인쇄 및 영구 보관합니다.")
+
+    PATROL_DB = "danwol_patrol_checklist_master.csv"
+    PATROL_RECORD_DIR = "patrol_records"
+    if not os.path.exists(PATROL_RECORD_DIR):
+        os.makedirs(PATROL_RECORD_DIR)
+
+    PATROL_COLS = [
+        "점검ID", "점검일", "시설구분", "시설명", "공법_용량", "점검자",
+        "전력_전일지침_kWh", "전력_금일지침_kWh", "전력사용량_kWh", "전력계량기_상태",
+        "수위_유량계", "폭기_송풍기", "교반기_펌프", "주변환경_악취",
+        "조치내용", "특이사항", "차기_조치계획"
+    ]
+
+    PLANT_FULL_SPECS = {
+        "산음": "SWPP 100㎥/일", "삼가리": "SBR 120㎥/일", "진목": "고효율오수+SOD 23㎥/일",
+        "몰운": "IC-SBR 60㎥/일", "단월마을": "IC-SBR 30㎥/일", "당의": "IC-SBR 45㎥/일",
+        "석산리": "BSTS-II 30㎥/일", "음지": "접촉폭기 15㎥/일", "양지": "접촉폭기 15㎥/일",
+        "복지회관": "접촉폭기 10㎥/일", "인이피": "접촉폭기 10㎥/일", "돌고개": "접촉폭기 15㎥/일"
+    }
+
+    def _load_patrol_db():
+        if os.path.exists(PATROL_DB):
+            try:
+                df_p = pd.read_csv(PATROL_DB)
+                for col in PATROL_COLS:
+                    if col not in df_p.columns:
+                        df_p[col] = ""
+                return df_p[PATROL_COLS].copy()
+            except Exception:
+                pass
+        df_seed = pd.DataFrame([
+            {
+                "점검ID": "PT-20261129-01", "점검일": "2026-11-29", "시설구분": "소규모", "시설명": "산음",
+                "공법_용량": "SWPP 100㎥/일", "점검자": "이현진",
+                "전력_전일지침_kWh": 14210.0, "전력_금일지침_kWh": 14258.0, "전력사용량_kWh": 48.0, "전력계량기_상태": "정상",
+                "수위_유량계": "정상", "폭기_송풍기": "정상", "교반기_펌프": "정상", "주변환경_악취": "양호",
+                "조치내용": "침전조 스컴 제거 및 전력량계 검침 완료", "특이사항": "수중포기기 이상소음 없음", "차기_조치계획": "침전조 월류 웨어 세척"
+            },
+            {
+                "점검ID": "PT-20261129-02", "점검일": "2026-11-29", "시설구분": "개인하수", "시설명": "석산리",
+                "공법_용량": "BSTS-II 30㎥/일", "점검자": "이현진",
+                "전력_전일지침_kWh": 9520.0, "전력_금일지침_kWh": 9542.5, "전력사용량_kWh": 22.5, "전력계량기_상태": "정상",
+                "수위_유량계": "정상", "폭기_송풍기": "정상", "교반기_펌프": "주의", "주변환경_악취": "양호",
+                "조치내용": "유량조정조 수위센서 세척 및 계량기 검침", "특이사항": "중계펌프 흡입부 이물질 소량 인양", "차기_조치계획": "브로워 오일 레벨 재확인"
+            }
+        ])[PATROL_COLS]
+        df_seed.to_csv(PATROL_DB, index=False, encoding="utf-8-sig")
+        return df_seed
+
+    def generate_patrol_excel(df_data, report_title="소규모·개인하수처리시설 순회점검 및 전력량계 검침 관리대장"):
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "순회점검_전력검침"
+
+        ws["A1"] = report_title
+        ws.merge_cells("A1:Q1")
+        ws["A1"].font = Font(name="맑은 고딕", size=14, bold=True)
+        ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
+        ws.row_dimensions[1].height = 28
+
+        thin_side = Side(style="thin", color="000000")
+        border_all = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+        for col_idx, col_name in enumerate(PATROL_COLS, start=1):
+            cell = ws.cell(2, col_idx, col_name)
+            cell.font = Font(name="맑은 고딕", size=9.5, bold=True)
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            cell.border = border_all
+        ws.row_dimensions[2].height = 24
+
+        col_widths = [16, 11, 9, 11, 16, 9, 13, 13, 12, 11, 11, 11, 11, 11, 26, 22, 22]
+        for idx, w in enumerate(col_widths, start=1):
+            ws.column_dimensions[get_column_letter(idx)].width = w
+
+        if not df_data.empty:
+            for r_idx, (_, row) in enumerate(df_data.iterrows(), start=3):
+                ws.row_dimensions[r_idx].height = 21
+                for c_idx, col_name in enumerate(PATROL_COLS, start=1):
+                    val = row.get(col_name, "")
+                    if pd.isna(val):
+                        val = ""
+                    c = ws.cell(r_idx, c_idx, val)
+                    c.font = Font(name="맑은 고딕", size=9)
+                    if c_idx in [7, 8, 9] and str(val).replace(".", "", 1).isdigit():
+                        c.number_format = "#,##0.0"
+                        c.alignment = Alignment(horizontal="right", vertical="center")
+                    else:
+                        c.alignment = Alignment(horizontal="center" if c_idx <= 14 else "left", vertical="center")
+                    c.border = border_all
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    def generate_patrol_hwpx(df_data, year=2026):
+        out_buf = io.BytesIO()
+        lines = [
+            f"소규모 및 개인하수처리시설 순회점검 및 전력량계 검침 복명서 ({year}년)",
+            f"작성일시: {datetime.datetime.now(KST).strftime('%Y-%m-%d %H:%M')} | 관리부서: 양평공사 환경2팀",
+            "-" * 75
+        ]
+        for _, r in df_data.iterrows():
+            lines.append(f"■ [{r.get('점검일','')}] {r.get('시설구분','')} - {r.get('시설명','')} ({r.get('공법_용량','')}) | 점검자: {r.get('점검자','')}")
+            lines.append(f"  • 전력량계 검침: 전일[{r.get('전력_전일지침_kWh','-')} kWh] -> 금일[{r.get('전력_금일지침_kWh','-')} kWh] | 사용량: {r.get('전력사용량_kWh','-')} kWh ({r.get('전력계량기_상태','정상')})")
+            lines.append(f"  • 공정 상태: 수위/유량[{r.get('수위_유량계','')}] | 송풍기[{r.get('폭기_송풍기','')}] | 펌프/교반기[{r.get('교반기_펌프','')}] | 환경/악취[{r.get('주변환경_악취','')}]")
+            lines.append(f"  • 현장 조치내용: {r.get('조치내용','')}")
+            if str(r.get("특이사항", "")).strip():
+                lines.append(f"  • 특이사항: {r.get('특이사항','')}")
+            if str(r.get("차기_조치계획", "")).strip():
+                lines.append(f"  • 차기 점검계획: {r.get('차기_조치계획','')}")
+            lines.append("")
+
+        p_tags = "".join([f"<hp:p><hp:run><hp:t>{html.escape(ln)}</hp:t></hp:run></hp:p>" for ln in lines])
+        sec_xml = (
+            "<?xml version='1.0' encoding='UTF-8'?>"
+            "<hp:sec xmlns:hp='http://www.hancom.co.kr/hwpml/2011/paragraph'>"
+            f"{p_tags}</hp:sec>"
+        )
+        prv_text = "\n".join(lines)
+        with zipfile.ZipFile(out_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("mimetype", "application/hwp+zip")
+            zf.writestr("version.xml", "<?xml version='1.0' encoding='UTF-8'?><hh:version xmlns:hh='http://www.hancom.co.kr/hwpml/2011/head' version='1.0'/>")
+            zf.writestr("Contents/section0.xml", sec_xml.encode("utf-8"))
+            zf.writestr("Preview/PrvText.txt", prv_text.encode("utf-8"))
+        return out_buf.getvalue()
+
+    def build_patrol_html(df_data):
+        rows_tr = ""
+        for _, r in df_data.iterrows():
+            st_color = "#15803D" if r.get("수위_유량계") == "정상" else "#B45309"
+            rows_tr += f"""
+            <tr>
+                <td style="text-align:center;">{html.escape(str(r.get('점검일','')))}</td>
+                <td style="text-align:center;">{html.escape(str(r.get('시설구분','')))}</td>
+                <td style="text-align:center; font-weight:bold;">{html.escape(str(r.get('시설명','')))}</td>
+                <td style="text-align:center;">{html.escape(str(r.get('공법_용량','')))}</td>
+                <td style="text-align:center;">{html.escape(str(r.get('점검자','')))}</td>
+                <td style="text-align:right;">{html.escape(str(r.get('전력_금일지침_kWh','-')))}</td>
+                <td style="text-align:right; font-weight:bold; color:#0369A1;">{html.escape(str(r.get('전력사용량_kWh','-')))}</td>
+                <td style="text-align:center;">{html.escape(str(r.get('전력계량기_상태','정상')))}</td>
+                <td style="text-align:center; color:{st_color}; font-weight:bold;">{html.escape(str(r.get('수위_유량계','')))}</td>
+                <td style="text-align:center;">{html.escape(str(r.get('폭기_송풍기','')))}</td>
+                <td style="text-align:center;">{html.escape(str(r.get('교반기_펌프','')))}</td>
+                <td style="text-align:center;">{html.escape(str(r.get('주변환경_악취','')))}</td>
+                <td>{html.escape(str(r.get('조치내용','')))}</td>
+                <td>{html.escape(str(r.get('특이사항','')))}</td>
+            </tr>
+            """
+        return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+    @page {{ size: A4 landscape; margin: 9mm; }}
+    body {{ font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; color: #000; margin: 10px; font-size: 10px; line-height: 1.4; }}
+    h2 {{ text-align: center; font-size: 17px; margin-bottom: 5px; }}
+    .sub-bar {{ display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 10.5px; color: #475569; }}
+    table {{ width: 100%; border-collapse: collapse; margin-top: 4px; }}
+    th, td {{ border: 1px solid #334155; padding: 4px 5px; vertical-align: middle; }}
+    th {{ background: #F1F5F9; font-weight: bold; text-align: center; font-size: 10px; }}
+    @media print {{ .no-print {{ display: none !important; }} body {{ margin: 0; }} }}
+</style>
+</head>
+<body>
+    <div class="no-print" style="text-align:right; margin-bottom:8px;">
+        <button onclick="window.print()" style="background:#0284C7; color:white; border:none; padding:7px 18px; border-radius:6px; font-weight:bold; cursor:pointer;">
+            🖨️ 순회점검 및 전력검침 보고서 인쇄 / PDF 저장
+        </button>
+    </div>
+    <h2>소규모 · 개인하수처리시설 순회점검 및 전력량계 검침 공인 보고서</h2>
+    <div class="sub-bar">
+        <span><b>관리기관</b>: 양평공사 환경2팀</span>
+        <span><b>대상</b>: 소규모 6개소 및 개인하수 6개소</span>
+        <span><b>출력일시</b>: {datetime.datetime.now(KST).strftime('%Y-%m-%d %H:%M')}</span>
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th>점검일</th><th>구분</th><th>시설명</th><th>공법 및 용량</th><th>점검자</th>
+                <th>금일지침(kWh)</th><th>사용량(kWh)</th><th>계량기</th><th>수위/유량</th>
+                <th>송풍기</th><th>펌프</th><th>악취/환경</th><th>조치내용</th><th>특이사항</th>
+            </tr>
+        </thead>
+        <tbody>{rows_tr}</tbody>
+    </table>
+</body>
+</html>"""
+
+    df_patrol = _load_patrol_db()
+
+    tab_p1, tab_p2, tab_p3, tab_p4 = st.tabs([
+        "✍️ 1. 순회점검 & 전력량계 검침 등록",
+        "📊 2. 점검·전력검침 표 수정 & 분석 차트",
+        "🖨️ 3. 공인 점검보고서 인쇄 및 3종 파일 다운로드",
+        "🗂️ 4. 순회점검 전용 보관소 및 백업 센터"
+    ])
+
+    with tab_p1:
+        st.markdown("##### 📱 현장 순회점검 및 전력량계 검침 등록")
+        with st.form("form_patrol_kwh"):
+            c1, c2, c3, c4 = st.columns(4)
+            with c1: p_date = st.date_input("점검일자", datetime.date.today(), key="pt_d")
+            with c2: p_cat = st.selectbox("시설 구분", ["소규모 6개소", "개인하수 6개소"], key="pt_c")
+            with c3:
+                cand_list = SMALL_PLANTS if "소규모" in p_cat else PRIVATE_PLANTS
+                p_name = st.selectbox("대상 시설명", cand_list, key="pt_n")
+            with c4: p_worker = st.text_input("점검자 성명", value=st.session_state.get("user_name", "이현진"), key="pt_w")
+
+            p_spec_str = PLANT_FULL_SPECS.get(p_name, "공정 설비")
+            st.info(f"🏛️ **대상 시설**: **{p_name}** | ⚙️ **시설 사양**: `{p_spec_str}`")
+
+            st.markdown("###### ⚡ [전력량계 검침] 지침 및 일일 사용량 (kWh)")
+            e1, e2, e3, e4 = st.columns(4)
+            with e1: p_prev = st.number_input("전력량계 전일지침 (kWh)", min_value=0.0, max_value=9999999.0, value=14210.0, step=1.0, format="%.1f")
+            with e2: p_cur = st.number_input("전력량계 금일지침 (kWh)", min_value=0.0, max_value=9999999.0, value=14258.0, step=1.0, format="%.1f")
+            with e3:
+                calc_diff = max(0.0, round(p_cur - p_prev, 1))
+                p_diff = st.number_input("일일 전력사용량 (kWh, 자동계산)", min_value=0.0, max_value=50000.0, value=calc_diff, step=0.5, format="%.1f")
+            with e4: p_meter_st = st.selectbox("계량기 회전/수전 상태", ["정상", "주의 (회전이상/오차)", "이상 (정지/파손)"])
+
+            st.markdown("###### 🔍 설비 상태 체크 (정상/주의/이상)")
+            s1, s2, s3, s4 = st.columns(4)
+            with s1: st_lvl = st.selectbox("1. 수위조절기/유량계", ["정상", "주의 (슬러지부착)", "이상 (센서오작동)"])
+            with s2: st_air = st.selectbox("2. 폭기장치/송풍기", ["정상", "주의 (소음·발열)", "이상 (정지·단선)"])
+            with s3: st_pump = st.selectbox("3. 교반기/수중펌프", ["정상", "주의 (진동·과열)", "이상 (기동불량)"])
+            with s4: st_env = st.selectbox("4. 주변환경/악취", ["양호", "보통", "개선필요 (악취·누출)"])
+
+            a1, a2 = st.columns(2)
+            with a1: p_act = st.text_area("현장 점검 및 조치내용", placeholder="예: 유량조정조 오뚜기 세척 및 전력량계 검침 완료", height=75)
+            with a2: p_note = st.text_area("현장 특이사항", placeholder="예: 전력량계 정상 회전, 방류수 외관 투명 양호", height=75)
+            p_next = st.text_input("차기 점검 시 조치계획", placeholder="예: 차기 순회 시 송풍기 흡입필터 차압 점검")
+
+            if st.form_submit_button("💾 순회점검 & 전력검침 기록 영구 저장", type="primary", use_container_width=True):
+                new_pid = f"PT-{datetime.datetime.now(KST).strftime('%Y%m%d-%H%M%S')}"
+                df_new = pd.DataFrame([{
+                    "점검ID": new_pid,
+                    "점검일": p_date.strftime("%Y-%m-%d"),
+                    "시설구분": "소규모" if "소규모" in p_cat else "개인하수",
+                    "시설명": p_name,
+                    "공법_용량": p_spec_str,
+                    "점검자": p_worker.strip(),
+                    "전력_전일지침_kWh": float(p_prev),
+                    "전력_금일지침_kWh": float(p_cur),
+                    "전력사용량_kWh": float(p_diff),
+                    "전력계량기_상태": p_meter_st.split()[0],
+                    "수위_유량계": st_lvl.split()[0],
+                    "폭기_송풍기": st_air.split()[0],
+                    "교반기_펌프": st_pump.split()[0],
+                    "주변환경_악취": st_env.split()[0],
+                    "조치내용": p_act.strip() or "정기 순회점검 및 검침 완료",
+                    "특이사항": p_note.strip(),
+                    "차기_조치계획": p_next.strip()
+                }])
+                df_comb = pd.concat([df_patrol, df_new], ignore_index=True)
+                df_comb.to_csv(PATROL_DB, index=False, encoding="utf-8-sig")
+                log_audit_event("순회점검 및 전력검침 등록", p_worker.strip(), f"시설: {p_name}, 전력: {p_diff}kWh")
+                st.success(f"✅ [{p_name}] 순회점검 및 전력량계 검침({p_diff} kWh)이 영구 저장되었습니다!")
+                st.rerun()
+
+    with tab_p2:
+        st.markdown("##### ✏️ 순회점검 & 전력검침 마스터 표 직접 수정")
+        ed_patrol = st.data_editor(df_patrol, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_pt_tbl")
+        if st.button("💾 표 수정사항 마스터 DB 영구 저장", type="primary", key="btn_save_pt"):
+            ed_patrol.to_csv(PATROL_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("순회점검 표 수정 저장", st.session_state.get("user_name"), f"총 {len(ed_patrol)}건")
+            st.success("✅ 순회점검 및 전력검침 마스터 DB가 업데이트되었습니다!")
+            st.rerun()
+
+        st.divider()
+        st.markdown("##### 📊 시설별 일평균 전력사용량(kWh) 분석")
+        if not ed_patrol.empty:
+            df_plot = ed_patrol.copy()
+            df_plot["전력사용량_kWh"] = pd.to_numeric(df_plot["전력사용량_kWh"], errors="coerce").fillna(0.0)
+            kwh_stats = df_plot.groupby("시설명")["전력사용량_kWh"].mean().round(1).reset_index()
+
+            fig_kwh = go.Figure()
+            fig_kwh.add_trace(go.Bar(
+                x=kwh_stats["시설명"],
+                y=kwh_stats["전력사용량_kWh"],
+                text=[f"{v:.1f} kWh" for v in kwh_stats["전력사용량_kWh"]],
+                textposition="outside",
+                marker_color="#0284C7"
+            ))
+            max_y = max(25.0, float(kwh_stats["전력사용량_kWh"].max()) * 1.30)
+            fig_kwh.update_layout(
+                title_text="⚡ 시설별 일평균 전력사용량 (kWh/일)",
+                height=390,
+                margin=dict(l=25, r=25, t=65, b=65),
+                plot_bgcolor="#FFFFFF",
+                paper_bgcolor="#FFFFFF",
+                yaxis=dict(title="전력사용량 (kWh)", range=[0, max_y], showgrid=True, gridcolor="#F1F5F9"),
+                xaxis=dict(title="", tickangle=-20, tickfont=dict(size=11)),
+                showlegend=False
+            )
+            st.plotly_chart(fig_kwh, use_container_width=True)
+
+    with tab_p3:
+        st.markdown("##### 🖨️ 공인 점검보고서 인쇄 미리보기 및 3종(한글·PDF·엑셀) 다운로드")
+        cur_yr = datetime.datetime.now(KST).year
+        excel_bytes = generate_patrol_excel(ed_patrol)
+        hwpx_bytes = generate_patrol_hwpx(ed_patrol, year=cur_yr)
+        html_str = build_patrol_html(ed_patrol)
+        pdf_bytes = generate_html_to_pdf_bytes(html_str)
+        is_pdf = pdf_bytes[:4] == b"%PDF"
+
+        d1, d2, d3, d4 = st.columns(4)
+        with d1:
+            st.download_button("📥 1. 엑셀(.xlsx) 다운로드", excel_bytes, f"순회점검_전력검침_{datetime.date.today()}.xlsx", type="primary", use_container_width=True)
+        with d2:
+            st.download_button("📥 2. 한글(.hwpx) 다운로드", hwpx_bytes, f"순회점검_전력검침_{datetime.date.today()}.hwpx", type="primary", use_container_width=True)
+        with d3:
+            st.download_button(
+                "📥 3. PDF/인쇄본 다운로드",
+                pdf_bytes,
+                f"순회점검_전력검침_{datetime.date.today()}.{'pdf' if is_pdf else 'html'}",
+                type="primary",
+                use_container_width=True
+            )
+        with d4:
+            if st.button("💾 보관함에 3종 일괄 영구 저장", type="primary", use_container_width=True):
+                td = datetime.date.today().strftime("%Y%m%d")
+                with open(os.path.join(PATROL_RECORD_DIR, f"순회점검_{td}.xlsx"), "wb") as f:
+                    f.write(excel_bytes)
+                with open(os.path.join(PATROL_RECORD_DIR, f"순회점검_{td}.hwpx"), "wb") as f:
+                    f.write(hwpx_bytes)
+                with open(os.path.join(PATROL_RECORD_DIR, f"순회점검_{td}.html"), "w", encoding="utf-8") as f:
+                    f.write(html_str)
+                if is_pdf:
+                    with open(os.path.join(PATROL_RECORD_DIR, f"순회점검_{td}.pdf"), "wb") as f:
+                        f.write(pdf_bytes)
+                log_audit_event("순회점검 3종 보관함 저장", st.session_state.get("user_name"), f"일자: {td}")
+                st.success("✅ 엑셀, 한글, PDF가 patrol_records/ 보관함에 저장되었습니다!")
+
+        st.divider()
+        st.components.v1.html(html_str, height=520, scrolling=True)
+
+    with tab_p4:
+        st.markdown("##### 🗂️ 순회점검 및 전력검침 전용 영구 보관소 (`patrol_records/`)")
+        saved_files = [sanitize_filename(f) for f in os.listdir(PATROL_RECORD_DIR) if os.path.isfile(os.path.join(PATROL_RECORD_DIR, f))]
+        if saved_files:
+            st.write(f"📁 **보관 문서: 총 {len(saved_files)}건**")
+            sel_f = st.selectbox("다운로드할 파일 선택", sorted(saved_files, reverse=True))
+            with open(os.path.join(PATROL_RECORD_DIR, sel_f), "rb") as f:
+                st.download_button(f"📥 '{sel_f}' 다운로드", f.read(), file_name=sel_f, type="primary", use_container_width=True)
+        else:
+            st.info("💡 보관함이 비어 있습니다. 3번 탭에서 일괄 저장을 실행해 주세요.")
