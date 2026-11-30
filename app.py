@@ -8528,7 +8528,7 @@ elif menu == "🗄️ 12. 통합 영구저장소(보관함·마스터DB) 열람 
                         except Exception:
                             st.info("엑셀 파일을 다운로드하여 확인해 주세요.")
             else:
-                st.info(f"💡 `{targetdir_path}/` 폴더가 비어 있습니다.")
+                st.info(f"💡 `{target_dir_path}/` 폴더가 비어 있습니다.")
 
 
 
