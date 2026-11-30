@@ -7101,253 +7101,18 @@ elif menu == "📝 8. TBM 표준회의록 AI 자동작성/출력 & 보관함":
 # 8. 약품 단가·구매·사용 관리 및 약품검수확인서
 # -------------------------------------------------------------
 elif menu == "🔧 9. 설비 고장이력 · 예방정비(PM) · 예비품(자재) 통합 센터":
-    st.title("🔧 설비 고장이력 · 예방정비(PM) · 예비품(자재) 통합 센터")
-    st.caption("단월공공하수처리시설(KNR+IPR) 및 소규모 6개소·개인하수 설비의 고장이력, 예방정비(PM) 주기, 예비품 재고를 직접 입력·수정하고 CSV로 영구 저장합니다.")
+    st.title("🔧 단월 AI-CMMS 설비 신뢰성 공학 & 예지보전(RUL) 통합 센터")
+    st.caption("단월공공하수(KNR+IPR) 및 소규모 6개소·개인하수의 고장 분석(MTBF/MTTR), ISO 10816 기반 AI 잔여수명(RUL) 예측, 스마트 예비품 자재 관리 및 보수 기안문 자동생성을 지원합니다.")
 
     FAIL_DB = "danwol_equip_failure_master.csv"
     PM_DB = "danwol_pm_schedule_master.csv"
     SPARE_DB = "danwol_spare_parts_master.csv"
 
-    FAIL_COLS = ["고장ID", "발생일", "시설명", "설비명", "고장유형", "정지시간_h", "수리비용_원", "조치상태", "조치내용"]
-    PM_COLS = ["PM_ID", "시설명", "설비명", "정비항목", "주기_일", "최근정비일", "다음정비일", "잔여일수", "담당자", "점검기준"]
-    SPARE_COLS = ["품목ID", "시설명", "품목명", "규격_단위", "현재고", "안전재고", "단가_원", "보관위치", "비고"]
+    FAIL_COLS = ["고장ID", "발생일", "시설명", "설비명", "고장유형", "정지시간_h", "수리비용_원", "조치상태", "조치내용", "재발방지대책"]
+    PM_COLS = ["PM_ID", "시설명", "설비명", "정비항목", "주기_일", "최근정비일", "다음정비일", "잔여일수", "담당자", "점검기준", "점검상태"]
+    SPARE_COLS = ["품목ID", "시설명", "품목명", "규격_단위", "현재고", "안전재고", "단가_원", "보관위치", "중요도등급", "비고"]
 
-    def _load_or_init_df(db_path, cols, seed_rows):
-        if os.path.exists(db_path):
-            try:
-                df_tmp = pd.read_csv(db_path)
-                for c in cols:
-                    if c not in df_tmp.columns:
-                        df_tmp[c] = ""
-                return df_tmp[cols].copy()
-            except Exception:
-                pass
-        df_seed = pd.DataFrame(seed_rows)[cols]
-        df_seed.to_csv(db_path, index=False, encoding="utf-8-sig")
-        return df_seed
-
-    df_fail_init = _load_or_init_df(FAIL_DB, FAIL_COLS, [
-        {"고장ID": "FL-2026-01", "발생일": "2026-10-02", "시설명": MAIN_PLANT, "설비명": "총인처리 공기압축기 #A", "고장유형": "압력저하·헤드마모", "정지시간_h": 4.5, "수리비용_원": 440000, "조치상태": "완료", "조치내용": "압축기 헤드 교체 및 역세 압력 정상화"},
-        {"고장ID": "FL-2026-02", "발생일": "2026-10-14", "시설명": "삼가리", "설비명": "반응조 레벨스위치(오뚜기)", "고장유형": "접점불량·이물질", "정지시간_h": 2.0, "수리비용_원": 85000, "조치상태": "완료", "조치내용": "오뚜기 센서 세척 및 수위 접점 교정"},
-        {"고장ID": "FL-2026-03", "발생일": "2026-10-22", "시설명": "단월마을", "설비명": "유량조정조 수위계", "고장유형": "센서오염", "정지시간_h": 1.5, "수리비용_원": 0, "조치상태": "완료", "조치내용": "센서 표면 슬러지 제거 및 영점 확인"}
-    ])
-
-    df_pm_init = _load_or_init_df(PM_DB, PM_COLS, [
-        {"PM_ID": "PM-01", "시설명": MAIN_PLANT, "설비명": "송풍기 #1/#2", "정비항목": "벨트장력·필터·베어링 점검", "주기_일": 30, "최근정비일": "2026-10-20", "다음정비일": "2026-11-19", "잔여일수": 10, "담당자": "환경2팀", "점검기준": "진동·소음 양호, 흡입필터 차압 정상"},
-        {"PM_ID": "PM-02", "시설명": MAIN_PLANT, "설비명": "IPR 여과기/워시박스", "정비항목": "역세척 밸브·차압계·메디아 상태", "주기_일": 14, "최근정비일": "2026-10-25", "다음정비일": "2026-11-08", "잔여일수": -1, "담당자": "환경2팀", "점검기준": "여과차압 25kPa 미만 유지"},
-        {"PM_ID": "PM-03", "시설명": "몰운", "설비명": "디켄터 펌프", "정비항목": "토출유량·누수·시퀀스 점검", "주기_일": 30, "최근정비일": "2026-10-15", "다음정비일": "2026-11-14", "잔여일수": 5, "담당자": "순회반", "점검기준": "디캔팅 사이클 정상 작동"}
-    ])
-
-    df_spare_init = _load_or_init_df(SPARE_DB, SPARE_COLS, [
-        {"품목ID": "SP-01", "시설명": MAIN_PLANT, "품목명": "정량펌프 체크밸브/다이어프램", "규격_단위": "SET", "현재고": 4, "안전재고": 3, "단가_원": 95000, "보관위치": "약품동 자재함", "비고": "염철/PAC 펌프 공용"},
-        {"품목ID": "SP-02", "시설명": MAIN_PLANT, "품목명": "수위센서(오뚜기/초음파)", "규격_단위": "EA", "현재고": 2, "안전재고": 3, "단가_원": 140000, "보관위치": "운영동 창고", "비고": "안전재고 미달 주의"},
-        {"품목ID": "SP-03", "시설명": "소규모공통", "품목명": "송풍기 V벨트/흡입필터", "규격_단위": "EA", "현재고": 6, "안전재고": 4, "단가_원": 38000, "보관위치": "공구실 선반", "비고": "소규모 6개소 예비"}
-    ])
-
-    t10_1, t10_2, t10_3 = st.tabs([
-        "🚨 1. 설비 고장이력 등록·수정·분석",
-        "🗓️ 2. 예방정비(PM) 주기 관리·수정",
-        "📦 3. 현장 예비품(자재) 재고 관리·수정"
-    ])
-
-    with t10_1:
-        with st.form("add_fail_form"):
-            fc1, fc2, fc3, fc4 = st.columns(4)
-            with fc1: f_dt = st.date_input("발생일", datetime.date.today(), key="m10_f_dt")
-            with fc2: f_fac = st.selectbox("시설명", [MAIN_PLANT] + SMALL_PLANTS + PRIVATE_PLANTS, key="m10_f_fac")
-            with fc3: f_eq = st.text_input("설비명", placeholder="예: 원심탈수기 #1", key="m10_f_eq")
-            with fc4: f_typ = st.text_input("고장유형", placeholder="예: 슬러지 막힘·과부하", key="m10_f_typ")
-
-            fc5, fc6, fc7 = st.columns(3)
-            with fc5: f_hr = st.number_input("설비 정지시간 (시간)", min_value=0.0, max_value=200.0, value=1.0, step=0.5, key="m10_f_hr")
-            with fc6: f_cost = st.number_input("수리비 (원)", min_value=0, max_value=50000000, value=0, step=10000, key="m10_f_cost")
-            with fc7: f_st = st.selectbox("조치상태", ["조치중", "완료", "부품대기"], key="m10_f_st")
-
-            f_note = st.text_area("고장 원인 및 조치 내용", placeholder="상세 조치 내역을 입력하세요.", height=75, key="m10_f_note")
-            if st.form_submit_button("➕ 고장이력 추가", type="primary", use_container_width=True):
-                new_f_id = f"FL-{datetime.datetime.now(KST).strftime('%Y%m%d%H%M%S')}"
-                df_add_f = pd.DataFrame([{
-                    "고장ID": new_f_id,
-                    "발생일": f_dt.strftime("%Y-%m-%d"),
-                    "시설명": f_fac,
-                    "설비명": f_eq.strip() or "미기재 설비",
-                    "고장유형": f_typ.strip() or "점검필요",
-                    "정지시간_h": float(f_hr),
-                    "수리비용_원": int(f_cost),
-                    "조치상태": f_st,
-                    "조치내용": f_note.strip()
-                }])
-                df_f_comb = pd.concat([df_fail_init, df_add_f], ignore_index=True)
-                df_f_comb.to_csv(FAIL_DB, index=False, encoding="utf-8-sig")
-                log_audit_event("설비 고장이력 추가", st.session_state.get("user_name"), f"ID: {new_f_id}, 설비: {f_eq}")
-                st.success("✅ 고장이력이 저장되었습니다.")
-                st.rerun()
-
-        st.markdown("##### ✏️ 고장이력 표 직접 수정 (행 추가·수정·삭제 후 저장)")
-        ed_fail = st.data_editor(df_fail_init, num_rows="dynamic", use_container_width=True, hide_index=True, key="m10_fail_editor")
-        if st.button("💾 고장이력 수정사항 저장", type="primary", key="m10_save_fail_btn"):
-            ed_fail.to_csv(FAIL_DB, index=False, encoding="utf-8-sig")
-            log_audit_event("설비 고장이력 저장", st.session_state.get("user_name"), f"총 {len(ed_fail)}건")
-            st.success("✅ 고장이력 변경사항이 저장되었습니다.")
-            st.rerun()
-
-        if not ed_fail.empty:
-            df_f_plot = ed_fail.copy()
-            df_f_plot["정지시간_h"] = pd.to_numeric(df_f_plot["정지시간_h"], errors="coerce").fillna(0.0)
-            df_f_plot["라벨"] = df_f_plot["시설명"].astype(str) + " · " + df_f_plot["설비명"].astype(str).str.slice(0, 14)
-            fig_f10 = go.Figure()
-            fig_f10.add_trace(go.Bar(
-                x=df_f_plot["라벨"],
-                y=df_f_plot["정지시간_h"],
-                text=[f"{v:.1f}h" for v in df_f_plot["정지시간_h"]],
-                textposition="outside",
-                marker_color="#0284C7",
-                name="설비 정지시간(h)"
-            ))
-            max_h = max(2.0, float(df_f_plot["정지시간_h"].max()) * 1.25)
-            fig_f10.update_layout(
-                height=390,
-                margin=dict(l=20, r=20, t=55, b=85),
-                plot_bgcolor="#FFFFFF",
-                paper_bgcolor="#FFFFFF",
-                xaxis=dict(title="", tickangle=-25, tickfont=dict(size=11)),
-                yaxis=dict(title="정지시간 (시간)", range=[0, max_h], showgrid=True, gridcolor="#F1F5F9"),
-                showlegend=False
-            )
-            st.plotly_chart(fig_f10, use_container_width=True)
-
-    with t10_2:
-        with st.form("add_pm_form"):
-            pc1, pc2, pc3, pc4 = st.columns(4)
-            with pc1: p_fac = st.selectbox("시설명", [MAIN_PLANT] + SMALL_PLANTS + PRIVATE_PLANTS, key="m10_p_fac")
-            with pc2: p_eq = st.text_input("설비명", placeholder="예: 반송펌프 #1", key="m10_p_eq")
-            with pc3: p_job = st.text_input("정비항목", placeholder="예: 임펠러·절연저항 점검", key="m10_p_job")
-            with pc4: p_cyc = st.number_input("정비주기 (일)", min_value=1, max_value=365, value=30, step=1, key="m10_p_cyc")
-
-            pc5, pc6, pc7 = st.columns(3)
-            with pc5: p_last = st.date_input("최근정비일", datetime.date.today(), key="m10_p_last")
-            with pc6: p_mgr = st.text_input("담당자/반", value="환경2팀", key="m10_p_mgr")
-            with pc7: p_std = st.text_input("점검기준", value="정상 가동 및 이상 진동·발열 없음", key="m10_p_std")
-
-            if st.form_submit_button("➕ 예방정비(PM) 항목 추가", type="primary", use_container_width=True):
-                next_dt = p_last + datetime.timedelta(days=int(p_cyc))
-                rem_d = (next_dt - datetime.date.today()).days
-                new_pm_id = f"PM-{datetime.datetime.now(KST).strftime('%H%M%S')}"
-                df_add_p = pd.DataFrame([{
-                    "PM_ID": new_pm_id,
-                    "시설명": p_fac,
-                    "설비명": p_eq.strip() or "공정설비",
-                    "정비항목": p_job.strip() or "정기점검",
-                    "주기_일": int(p_cyc),
-                    "최근정비일": p_last.strftime("%Y-%m-%d"),
-                    "다음정비일": next_dt.strftime("%Y-%m-%d"),
-                    "잔여일수": int(rem_d),
-                    "담당자": p_mgr.strip() or "환경2팀",
-                    "점검기준": p_std.strip()
-                }])
-                df_p_comb = pd.concat([df_pm_init, df_add_p], ignore_index=True)
-                df_p_comb.to_csv(PM_DB, index=False, encoding="utf-8-sig")
-                log_audit_event("예방정비(PM) 추가", st.session_state.get("user_name"), f"ID: {new_pm_id}, 설비: {p_eq}")
-                st.success("✅ 예방정비 항목이 추가되었습니다.")
-                st.rerun()
-
-        st.markdown("##### ✏️ 예방정비(PM) 스케줄 표 직접 수정")
-        ed_pm = st.data_editor(df_pm_init, num_rows="dynamic", use_container_width=True, hide_index=True, key="m10_pm_editor")
-        if st.button("💾 예방정비 스케줄 저장", type="primary", key="m10_save_pm_btn"):
-            ed_pm.to_csv(PM_DB, index=False, encoding="utf-8-sig")
-            log_audit_event("예방정비(PM) 저장", st.session_state.get("user_name"), f"총 {len(ed_pm)}건")
-            st.success("✅ 예방정비 스케줄이 저장되었습니다.")
-            st.rerun()
-
-    with t10_3:
-        with st.form("add_spare_form"):
-            sc1, sc2, sc3, sc4 = st.columns(4)
-            with sc1: s_fac = st.selectbox("보관 시설", [MAIN_PLANT, "소규모공통"] + SMALL_PLANTS, key="m10_s_fac")
-            with sc2: s_name = st.text_input("품목명", placeholder="예: 마그네틱 교반기 실", key="m10_s_name")
-            with sc3: s_unit = st.text_input("규격/단위", value="EA", key="m10_s_unit")
-            with sc4: s_loc = st.text_input("보관위치", value="자재창고", key="m10_s_loc")
-
-            sc5, sc6, sc7, sc8 = st.columns(4)
-            with sc5: s_cur = st.number_input("현재고", min_value=0, max_value=10000, value=2, step=1, key="m10_s_cur")
-            with sc6: s_safe = st.number_input("안전재고", min_value=0, max_value=10000, value=2, step=1, key="m10_s_safe")
-            with sc7: s_price = st.number_input("단가 (원)", min_value=0, max_value=10000000, value=50000, step=5000, key="m10_s_price")
-            with sc8: s_rmk = st.text_input("비고", value="", key="m10_s_rmk")
-
-            if st.form_submit_button("➕ 예비품 품목 추가", type="primary", use_container_width=True):
-                new_sp_id = f"SP-{datetime.datetime.now(KST).strftime('%H%M%S')}"
-                df_add_s = pd.DataFrame([{
-                    "품목ID": new_sp_id,
-                    "시설명": s_fac,
-                    "품목명": s_name.strip() or "예비자재",
-                    "규격_단위": s_unit.strip() or "EA",
-                    "현재고": int(s_cur),
-                    "안전재고": int(s_safe),
-                    "단가_원": int(s_price),
-                    "보관위치": s_loc.strip(),
-                    "비고": s_rmk.strip()
-                }])
-                df_s_comb = pd.concat([df_spare_init, df_add_s], ignore_index=True)
-                df_s_comb.to_csv(SPARE_DB, index=False, encoding="utf-8-sig")
-                log_audit_event("예비품 추가", st.session_state.get("user_name"), f"ID: {new_sp_id}, 품목: {s_name}")
-                st.success("✅ 예비품이 추가되었습니다.")
-                st.rerun()
-
-        st.markdown("##### ✏️ 예비품 재고 표 직접 수정 (현재고·안전재고 즉시 편집 가능)")
-        ed_spare = st.data_editor(df_spare_init, num_rows="dynamic", use_container_width=True, hide_index=True, key="m10_spare_editor")
-        if st.button("💾 예비품 재고 수정사항 저장", type="primary", key="m10_save_spare_btn"):
-            ed_spare.to_csv(SPARE_DB, index=False, encoding="utf-8-sig")
-            log_audit_event("예비품 재고 저장", st.session_state.get("user_name"), f"총 {len(ed_spare)}건")
-            st.success("✅ 예비품 재고가 저장되었습니다.")
-            st.rerun()
-
-        if not ed_spare.empty:
-            df_sp_p = ed_spare.copy()
-            df_sp_p["현재고"] = pd.to_numeric(df_sp_p["현재고"], errors="coerce").fillna(0)
-            df_sp_p["안전재고"] = pd.to_numeric(df_sp_p["안전재고"], errors="coerce").fillna(0)
-            df_sp_p["품목라벨"] = df_sp_p["품목명"].astype(str).str.slice(0, 16)
-            fig_sp10 = go.Figure()
-            fig_sp10.add_trace(go.Bar(
-                x=df_sp_p["품목라벨"], y=df_sp_p["현재고"],
-                name="현재고", marker_color="#0284C7",
-                text=[str(int(x)) for x in df_sp_p["현재고"]], textposition="outside"
-            ))
-            fig_sp10.add_trace(go.Bar(
-                x=df_sp_p["품목라벨"], y=df_sp_p["안전재고"],
-                name="안전재고", marker_color="#94A3B8",
-                text=[str(int(x)) for x in df_sp_p["안전재고"]], textposition="outside"
-            ))
-            max_sp = max(5, float(max(df_sp_p["현재고"].max(), df_sp_p["안전재고"].max())) * 1.25)
-            fig_sp10.update_layout(
-                barmode="group",
-                height=390,
-                margin=dict(l=20, r=20, t=55, b=80),
-                plot_bgcolor="#FFFFFF",
-                paper_bgcolor="#FFFFFF",
-                xaxis=dict(title="", tickangle=-20, tickfont=dict(size=11)),
-                yaxis=dict(title="수량", range=[0, max_sp], showgrid=True, gridcolor="#F1F5F9"),
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0)
-            )
-            st.plotly_chart(fig_sp10, use_container_width=True)
-
-
-# -------------------------------------------------------------
-# 11. 강우 비상대응 · 법정검사/민원 일정 & 소규모·개인하수 순회점검 센터
-# -------------------------------------------------------------
-
-# -------------------------------------------------------------
-# 11. 강우 비상대응 & 법정검사·민원 일정 관리
-# -------------------------------------------------------------
-elif menu == "🌧️ 10. 강우 비상대응 & 법정검사·민원 일정 관리":
-    st.title("🌧️ 강우 비상대응 & 법정검사·민원 일정 관리")
-    st.caption("강우 시 유입량 급증에 따른 우수토실·바이패스·응집제 긴급 조정 기록과, 법정검사·안전점검·민원 대응 일정을 직접 입력·수정하고 저장합니다.")
-
-    RAIN_DB = "danwol_rain_response_master.csv"
-    COMP_DB = "danwol_compliance_schedule_master.csv"
-
-    RAIN_COLS = ["대응ID", "발생일", "강우량_mm", "최대유입량_m3d", "바이패스_여부", "응집제_조정", "협잡물_수거", "조치상태", "특이사항"]
-    COMP_COLS = ["일정ID", "구분", "대상시설", "항목명", "예정일", "완료일", "진행상태", "담당자", "비고"]
-
-    def _load_or_init_m11(db_path, cols, seed_rows):
+    def _load_or_init_m9(db_path, cols, seed_rows):
         if os.path.exists(db_path):
             try:
                 df_t = pd.read_csv(db_path)
@@ -7361,146 +7126,483 @@ elif menu == "🌧️ 10. 강우 비상대응 & 법정검사·민원 일정 관�
         df_s.to_csv(db_path, index=False, encoding="utf-8-sig")
         return df_s
 
-    df_rain_init = _load_or_init_m11(RAIN_DB, RAIN_COLS, [
-        {
-            "대응ID": "RN-01", "발생일": "2026-09-18", "강우량_mm": 42.0, "최대유입량_m3d": 2380.0,
-            "바이패스_여부": "모니터링", "응집제_조정": "염철/PAC 증량", "협잡물_수거": "완료",
-            "조치상태": "완료", "특이사항": "강우 후 방류수질 기준 이내 안정 유지"
-        }
+    df_fail = _load_or_init_m9(FAIL_DB, FAIL_COLS, [
+        {"고장ID": "FL-2026-01", "발생일": "2026-10-02", "시설명": MAIN_PLANT, "설비명": "총인처리 공기압축기 #A", "고장유형": "헤드 압력 저하 및 오일 누유", "정지시간_h": 4.5, "수리비용_원": 440000, "조치상태": "완료", "조치내용": "헤드 교체 및 역세 압력 정상화", "재발방지대책": "일일 오일 게이지 및 압력 편차 점검 강화"},
+        {"고장ID": "FL-2026-02", "발생일": "2026-10-14", "시설명": "삼가리", "설비명": "반응조 레벨스위치(오뚜기)", "고장유형": "슬러지 흡착 접점 불량", "정지시간_h": 2.0, "수리비용_원": 85000, "조치상태": "완료", "조치내용": "센서 고압 세척 및 레벨 보정", "재발방지대책": "주 1회 순회점검 시 세척 필수화"},
+        {"고장ID": "FL-2026-03", "발생일": "2026-10-22", "시설명": MAIN_PLANT, "설비명": "원심탈수기 #1 차속모터", "고장유형": "인버터 과부하 트립", "정지시간_h": 3.0, "수리비용_원": 250000, "조치상태": "완료", "조치내용": "응집 슬러지 폐색 해소 및 베어링 윤활유 주입", "재발방지대책": "폴리머 농도 0.15% 기준 상시 유지"},
+        {"고장ID": "FL-2026-04", "발생일": "2026-11-05", "시설명": "산음", "설비명": "수중포기기(SWPP)", "고장유형": "이상 진동 및 전류치 상승", "정지시간_h": 6.0, "수리비용_원": 680000, "조치상태": "완료", "조치내용": "호이스트 인양 후 임펠러 협잡물 제거", "재발방지대책": "유입 스크린 인양 주기 단축"},
     ])
 
-    df_comp_init = _load_or_init_m11(COMP_DB, COMP_COLS, [
-        {"일정ID": "CP-01", "구분": "법정검사", "대상시설": MAIN_PLANT, "항목명": "탈수찌꺼기 성분검사", "예정일": "2026-10-28", "완료일": "2026-10-27", "진행상태": "완료", "담당자": "환경2팀", "비고": "한국환경종합연구원 의뢰"},
-        {"일정ID": "CP-02", "구분": "법정검사", "대상시설": MAIN_PLANT, "항목명": "전기안전 정기점검", "예정일": "2026-11-12", "완료일": "", "진행상태": "예정", "담당자": "전기담당", "비고": "정전일정 협의 필요"},
-        {"일정ID": "CP-03", "구분": "민원/현장", "대상시설": "산음", "항목명": "유입관로 주변 악취·배수 점검", "예정일": "2026-11-05", "완료일": "", "진행상태": "진행중", "담당자": "순회반", "비고": "주민 문의사항 사전 점검"}
+    df_pm = _load_or_init_m9(PM_DB, PM_COLS, [
+        {"PM_ID": "PM-01", "시설명": MAIN_PLANT, "설비명": "송풍기 #1/#2 (25㎥/min)", "정비항목": "V벨트 장력·흡입필터 차압·베어링 온도", "주기_일": 30, "최근정비일": "2026-11-01", "다음정비일": "2026-12-01", "잔여일수": 1, "담당자": "환경2팀 기계", "점검기준": "진동 4.5mm/s 이하, 온도 70℃ 미만", "점검상태": "정상"},
+        {"PM_ID": "PM-02", "시설명": MAIN_PLANT, "설비명": "IPR 총인 여과기 & 워시박스", "정비항목": "에어렌서 분사노즐 점검 및 여과 차압 확인", "주기_일": 14, "최근정비일": "2026-11-18", "다음정비일": "2026-12-02", "잔여일수": 2, "담당자": "환경2팀 공정", "점검기준": "차압 25kPa 이하, 역세 통수 원활", "점검상태": "정상"},
+        {"PM_ID": "PM-03", "시설명": MAIN_PLANT, "설비명": "염화제이철/PAC 정량펌프", "정비항목": "다이어프램 체크밸브 누액 및 토출압", "주기_일": 30, "최근정비일": "2026-10-25", "다음정비일": "2026-11-24", "잔여일수": -6, "담당자": "환경2팀 약품", "점검기준": "주입배관 스케일 및 스트로크 작동율", "점검상태": "점검지연(주의)"},
+        {"PM_ID": "PM-04", "시설명": "몰운", "설비명": "디켄터(Decanter) 배출장치", "정비항목": "구동 스크류 모터 및 배출 벨로우즈", "주기_일": 30, "최근정비일": "2026-11-10", "다음정비일": "2026-12-10", "잔여일수": 10, "담당자": "순회점검반", "점검기준": "배출 시 상등액 누출 없음", "점검상태": "정상"},
     ])
 
-    t11_1, t11_2 = st.tabs([
-        "🌧️ 1. 강우 비상대응 기록·수정",
-        "📅 2. 법정검사·민원 일정 관리·수정"
+    df_spare = _load_or_init_m9(SPARE_DB, SPARE_COLS, [
+        {"품목ID": "SP-01", "시설명": MAIN_PLANT, "품목명": "정량펌프 다이어프램/체크밸브 KIT", "규격_단위": "SET", "현재고": 2, "안전재고": 3, "단가_원": 125000, "보관위치": "약품기계실 A-1", "중요도등급": "A등급(핵심)", "비고": "안전재고 1개 부족 (발주요망)"},
+        {"품목ID": "SP-02", "시설명": MAIN_PLANT, "품목명": "오뚜기 플로트 레벨스위치", "규격_단위": "EA", "현재고": 5, "안전재고": 3, "단가_원": 85000, "보관위치": "운영동 자재창고 B-2", "중요도등급": "B등급(일반)", "비고": "재고 적정"},
+        {"품목ID": "SP-03", "시설명": "소규모공통", "품목명": "송풍기 V-벨트 (B-68/B-72)", "규격_단위": "EA", "현재고": 8, "안전재고": 6, "단가_원": 32000, "보관위치": "공구실 선반 C-1", "중요도등급": "B등급(일반)", "비고": "소규모 6개소 호환"},
+        {"품목ID": "SP-04", "시설명": MAIN_PLANT, "품목명": "원심탈수기 오일필터 & 씰키트", "규격_단위": "SET", "현재고": 1, "안전재고": 2, "단가_원": 380000, "보관위치": "탈수동 보관함", "중요도등급": "A등급(핵심)", "비고": "위탁 정기점검 시 소진"},
+        {"품목ID": "SP-05", "시설명": MAIN_PLANT, "품목명": "공기압축기 흡입에어필터", "규격_단위": "EA", "현재고": 4, "안전재고": 2, "단가_원": 45000, "보관위치": "총인설비실 선반", "중요도등급": "C등급(소모)", "비고": "재고 여유"},
     ])
 
-    with t11_1:
-        with st.form("add_rain_form"):
-            rc1, rc2, rc3, rc4 = st.columns(4)
-            with rc1: r_dt = st.date_input("발생일", datetime.date.today(), key="m11_r_dt")
-            with rc2: r_mm = st.number_input("강우량 (mm)", min_value=0.0, max_value=500.0, value=25.0, step=1.0, key="m11_r_mm")
-            with rc3: r_fl = st.number_input("최대유입량 (㎥/일)", min_value=0.0, max_value=10000.0, value=2100.0, step=10.0, key="m11_r_fl")
-            with rc4: r_byp = st.selectbox("우수토실/바이패스", ["미발생", "모니터링", "일부월류"], key="m11_r_byp")
+    tab_m9_1, tab_m9_2, tab_m9_3, tab_m9_4, tab_m9_5 = st.tabs([
+        "🚨 1. 설비 고장이력 & 신뢰성(MTBF/MTTR) 분석",
+        "🔮 2. AI 설비 건전도 & ISO 10816 잔여수명(RUL) 진단",
+        "🗓️ 3. 예방정비(PM) 스마트 스케줄러 & 체크리스트",
+        "📦 4. 예비품 자재 관리 & 스마트 발주 품의 알림",
+        "📜 5. 설비 이력카드(설비대장) 공인 출력",
+    ])
 
-            rc5, rc6, rc7, rc8 = st.columns(4)
-            with rc5: r_ch = st.text_input("응집제/공정 조치", value="IPR 응집제 주입률 연동 조정", key="m11_r_ch")
-            with rc6: r_sc = st.selectbox("협잡물/스크린 수거", ["완료", "조치중", "해당없음"], key="m11_r_sc")
-            with rc7: r_st = st.selectbox("조치상태", ["완료", "조치중", "모니터링"], key="m11_r_st")
-            with rc8: r_nt = st.text_input("특이사항", value="", key="m11_r_nt")
+    with tab_m9_1:
+        st.subheader("🚨 설비 고장이력 등록 및 신뢰성 공학(MTBF / MTTR) KPI")
+        tot_fails = len(df_fail)
+        tot_downtime = pd.to_numeric(df_fail["정지시간_h"], errors="coerce").fillna(0.0).sum()
+        tot_repair_cost = pd.to_numeric(df_fail["수리비용_원"], errors="coerce").fillna(0.0).sum()
+        mtbf_val = round((365 * 24 - tot_downtime) / max(1, tot_fails), 1)
+        mttr_val = round(tot_downtime / max(1, tot_fails), 2)
+        avail_rate = round(((365 * 24 - tot_downtime) / (365 * 24)) * 100.0, 2)
 
-            if st.form_submit_button("➕ 강우 대응 기록 추가", type="primary", use_container_width=True):
-                new_r_id = f"RN-{datetime.datetime.now(KST).strftime('%H%M%S')}"
-                df_add_r = pd.DataFrame([{
-                    "대응ID": new_r_id,
-                    "발생일": r_dt.strftime("%Y-%m-%d"),
-                    "강우량_mm": float(r_mm),
-                    "최대유입량_m3d": float(r_fl),
-                    "바이패스_여부": r_byp,
-                    "응집제_조정": r_ch.strip(),
-                    "협잡물_수거": r_sc,
-                    "조치상태": r_st,
-                    "특이사항": r_nt.strip()
-                }])
-                df_r_comb = pd.concat([df_rain_init, df_add_r], ignore_index=True)
-                df_r_comb.to_csv(RAIN_DB, index=False, encoding="utf-8-sig")
-                log_audit_event("강우 대응 기록 추가", st.session_state.get("user_name"), f"ID: {new_r_id}, 강우: {r_mm}mm")
-                st.success("✅ 강우 대응 기록이 저장되었습니다.")
-                st.rerun()
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("총 고장 발생 건수", f"{tot_fails} 건", delta="누적 기록")
+        k2.metric("MTBF (평균고장간격)", f"{mtbf_val:,.1f} 시간", delta="연간 환산 기준")
+        k3.metric("MTTR (평균복구시간)", f"{mttr_val:.1f} 시간", delta="누적 수리비 " + f"{int(tot_repair_cost):,}원")
+        k4.metric("종합 설비 가용률", f"{avail_rate} %", delta="연간 기준")
 
-        st.markdown("##### ✏️ 강우 대응 기록 표 직접 수정")
-        ed_rain = st.data_editor(df_rain_init, num_rows="dynamic", use_container_width=True, hide_index=True, key="m11_rain_editor")
-        if st.button("💾 강우 대응 기록 저장", type="primary", key="m11_save_rain_btn"):
-            ed_rain.to_csv(RAIN_DB, index=False, encoding="utf-8-sig")
-            log_audit_event("강우 대응 기록 저장", st.session_state.get("user_name"), f"총 {len(ed_rain)}건")
-            st.success("✅ 강우 대응 기록이 저장되었습니다.")
+        with st.expander("➕ 신규 설비 고장 발생 등록", expanded=False):
+            with st.form("add_fail_form_v2"):
+                fc1, fc2, fc3, fc4 = st.columns(4)
+                with fc1: f_dt = st.date_input("발생일자", datetime.date.today(), key="m9_f_dt")
+                with fc2: f_fac = st.selectbox("발생 시설", [MAIN_PLANT] + SMALL_PLANTS + PRIVATE_PLANTS, key="m9_f_fac")
+                with fc3: f_eq = st.text_input("설비명", placeholder="예: 생물반응조 #A 수중교반기", key="m9_f_eq")
+                with fc4: f_typ = st.text_input("고장 현상/유형", placeholder="예: 권선 절연저하 및 트립", key="m9_f_typ")
+
+                fc5, fc6, fc7 = st.columns(3)
+                with fc5: f_hr = st.number_input("정지시간(h)", min_value=0.1, value=2.5, step=0.5, key="m9_f_hr")
+                with fc6: f_cost = st.number_input("소요 수리비(원)", min_value=0, value=350000, step=10000, key="m9_f_cost")
+                with fc7: f_st = st.selectbox("조치상태", ["완료", "부품수급중", "임시조치", "조치예정"], key="m9_f_st")
+
+                f_act = st.text_area("조치 내용", placeholder="현장에서 수행한 긴급 조치 및 부품 교체 내역", key="m9_f_act")
+                f_prev = st.text_area("재발 방지 대책", placeholder="차기 유사 고장 방지를 위한 정비 주기 조정 또는 운전조건 변경사항", key="m9_f_prev")
+
+                if st.form_submit_button("💾 고장 이력 등록 & 마스터 DB 반영", type="primary", use_container_width=True):
+                    new_fid = f"FL-{datetime.datetime.now(KST).strftime('%Y%m%d%H%M%S')}"
+                    new_row = pd.DataFrame([{
+                        "고장ID": new_fid,
+                        "발생일": f_dt.strftime("%Y-%m-%d"),
+                        "시설명": f_fac,
+                        "설비명": f_eq.strip() or "미기재 설비",
+                        "고장유형": f_typ.strip() or "이상발생",
+                        "정지시간_h": float(f_hr),
+                        "수리비용_원": int(f_cost),
+                        "조치상태": f_st,
+                        "조치내용": f_act.strip(),
+                        "재발방지대책": f_prev.strip(),
+                    }])
+                    df_comb_f = pd.concat([df_fail, new_row], ignore_index=True)
+                    df_comb_f.to_csv(FAIL_DB, index=False, encoding="utf-8-sig")
+                    log_audit_event("설비 고장이력 추가", st.session_state.get("user_name"), f"ID: {new_fid}, 설비: {f_eq}")
+                    st.success(f"✅ 고장 이력 등록 완료 ({new_fid})")
+                    st.rerun()
+
+        st.markdown("##### 📋 설비 고장이력 마스터 대장 (직접 수정 가능)")
+        ed_fail_v2 = st.data_editor(df_fail, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_fail_m9")
+        if st.button("💾 고장이력 수정사항 최종 저장", type="primary", key="btn_save_fail_m9"):
+            ed_fail_v2.to_csv(FAIL_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("설비 고장이력 저장", st.session_state.get("user_name"), f"총 {len(ed_fail_v2)}건")
+            st.success("✅ 고장이력 마스터 DB가 저장되었습니다.")
             st.rerun()
 
-        if not ed_rain.empty:
-            df_rp = ed_rain.copy()
-            df_rp["강우량_mm"] = pd.to_numeric(df_rp["강우량_mm"], errors="coerce").fillna(0.0)
-            df_rp["최대유입량_m3d"] = pd.to_numeric(df_rp["최대유입량_m3d"], errors="coerce").fillna(0.0)
-            fig_r11 = make_subplots(specs=[[{"secondary_y": True}]])
-            fig_r11.add_trace(
-                go.Bar(
-                    x=df_rp["발생일"], y=df_rp["강우량_mm"],
-                    name="강우량(mm)", marker_color="#38BDF8",
-                    text=[f"{v:.0f}mm" for v in df_rp["강우량_mm"]],
-                    textposition="outside"
-                ),
-                secondary_y=False
-            )
-            fig_r11.add_trace(
-                go.Scatter(
-                    x=df_rp["발생일"], y=df_rp["최대유입량_m3d"],
-                    name="최대유입량(㎥/일)", mode="lines+markers",
-                    line=dict(color="#0284C7", width=2.8)
-                ),
-                secondary_y=True
-            )
-            max_mm = max(20.0, float(df_rp["강우량_mm"].max()) * 1.3)
-            max_fl = max(500.0, float(df_rp["최대유입량_m3d"].max()) * 1.25)
-            fig_r11.update_layout(
-                height=390,
-                margin=dict(l=20, r=20, t=60, b=45),
+        if not ed_fail_v2.empty:
+            df_fp = ed_fail_v2.copy()
+            df_fp["정지시간_h"] = pd.to_numeric(df_fp["정지시간_h"], errors="coerce").fillna(0.0)
+            df_fp["라벨"] = df_fp["시설명"].astype(str) + "·" + df_fp["설비명"].astype(str).str.slice(0, 14)
+            fig_f9 = go.Figure()
+            fig_f9.add_trace(go.Bar(
+                x=df_fp["라벨"],
+                y=df_fp["정지시간_h"],
+                text=[f"{v:.1f}h" for v in df_fp["정지시간_h"]],
+                textposition="outside",
+                marker_color="#0284C7",
+                name="정지시간(h)",
+            ))
+            max_h9 = max(2.0, float(df_fp["정지시간_h"].max()) * 1.28)
+            fig_f9.update_layout(
+                height=380,
+                margin=dict(l=20, r=20, t=65, b=85),
                 plot_bgcolor="#FFFFFF",
                 paper_bgcolor="#FFFFFF",
-                hovermode="x unified",
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0)
+                xaxis=dict(title="", tickangle=-25, tickfont=dict(size=11)),
+                yaxis=dict(title="정지시간 (시간)", range=[0, max_h9], showgrid=True, gridcolor="#F1F5F9"),
+                showlegend=False,
             )
-            fig_r11.update_yaxes(title_text="강우량 (mm)", range=[0, max_mm], showgrid=True, gridcolor="#F1F5F9", secondary_y=False)
-            fig_r11.update_yaxes(title_text="최대유입량 (㎥/일)", range=[0, max_fl], showgrid=False, secondary_y=True)
-            st.plotly_chart(fig_r11, use_container_width=True)
+            st.plotly_chart(fig_f9, use_container_width=True)
 
-    with t11_2:
-        with st.form("add_comp_form"):
-            cc1, cc2, cc3, cc4 = st.columns(4)
-            with cc1: c_grp = st.selectbox("구분", ["법정검사", "민원/현장", "안전/교육"], key="m11_c_grp")
-            with cc2: c_fac = st.selectbox("대상시설", [MAIN_PLANT] + SMALL_PLANTS + PRIVATE_PLANTS, key="m11_c_fac")
-            with cc3: c_job = st.text_input("항목명", placeholder="예: 방류수 수질 자가측정", key="m11_c_job")
-            with cc4: c_due = st.date_input("예정일", datetime.date.today(), key="m11_c_due")
+        if not ed_fail_v2.empty:
+            st.divider()
+            st.markdown("##### 📑 [1-Click 자동 편철] 고장 설비 긴급 복구 품의서 미리보기")
+            f_opts = [f"{r['고장ID']} | {r['시설명']} · {r['설비명']}" for _, r in ed_fail_v2.iterrows()]
+            sel_fid = st.selectbox("출력할 고장 건 선택", f_opts, key="m9_sel_fid_doc")
+            target_f_row = ed_fail_v2[ed_fail_v2["고장ID"] == sel_fid.split(" | ")[0]].iloc[0]
+            cost_num = int(pd.to_numeric(target_f_row.get("수리비용_원", 0), errors="coerce") or 0)
 
-            cc5, cc6, cc7 = st.columns(3)
-            with cc5: c_st = st.selectbox("진행상태", ["예정", "진행중", "완료"], key="m11_c_st")
-            with cc6: c_mgr = st.text_input("담당자", value=st.session_state.get("user_name", "환경2팀"), key="m11_c_mgr")
-            with cc7: c_rmk = st.text_input("비고", value="", key="m11_c_rmk")
+            doc_draft_html = f"""
+            <div style="background:#FFFFFF; border:1.5px solid #000; padding:22px; max-width:760px; margin:0 auto; font-family:'Malgun Gothic', sans-serif; color:#000;">
+                <h3 style="text-align:center; text-decoration:underline; margin-bottom:14px;">설 비 긴 급 복 구 품 의 서</h3>
+                <table style="width:100%; border-collapse:collapse; margin-bottom:14px; font-size:12px;">
+                    <tr>
+                        <td style="border:1px solid #000; padding:6px; background:#f2f2f2; width:18%; font-weight:bold;">문서번호</td>
+                        <td style="border:1px solid #000; padding:6px;">DW-MNT-{html.escape(str(target_f_row.get('고장ID','')))}</td>
+                        <td style="border:1px solid #000; padding:6px; background:#f2f2f2; width:18%; font-weight:bold;">발생일자</td>
+                        <td style="border:1px solid #000; padding:6px;">{html.escape(str(target_f_row.get('발생일','')))}</td>
+                    </tr>
+                    <tr>
+                        <td style="border:1px solid #000; padding:6px; background:#f2f2f2; font-weight:bold;">관리부서</td>
+                        <td style="border:1px solid #000; padding:6px;">양평공사 환경2팀</td>
+                        <td style="border:1px solid #000; padding:6px; background:#f2f2f2; font-weight:bold;">대상시설</td>
+                        <td style="border:1px solid #000; padding:6px;">{html.escape(str(target_f_row.get('시설명','')))}</td>
+                    </tr>
+                </table>
+                <div style="font-size:13px; line-height:1.7;">
+                    <b>1. 고장 및 복구 개요</b><br>
+                    &nbsp;&nbsp;• 대상설비: {html.escape(str(target_f_row.get('설비명','')))}<br>
+                    &nbsp;&nbsp;• 고장유형: {html.escape(str(target_f_row.get('고장유형','')))}<br>
+                    &nbsp;&nbsp;• 정지시간: {html.escape(str(target_f_row.get('정지시간_h','0')))} 시간 | 상태: {html.escape(str(target_f_row.get('조치상태','')))}<br><br>
+                    <b>2. 조치 결과 및 재발방지대책</b><br>
+                    &nbsp;&nbsp;• 조치내용: {html.escape(str(target_f_row.get('조치내용','')))}<br>
+                    &nbsp;&nbsp;• 소요비용: 금 {cost_num:,} 원<br>
+                    &nbsp;&nbsp;• 재발방지: {html.escape(str(target_f_row.get('재발방지대책','')))}
+                </div>
+            </div>
+            """
+            st.components.v1.html(doc_draft_html, height=370, scrolling=True)
 
-            if st.form_submit_button("➕ 법정검사/민원 일정 추가", type="primary", use_container_width=True):
-                new_c_id = f"CP-{datetime.datetime.now(KST).strftime('%H%M%S')}"
-                df_add_c = pd.DataFrame([{
-                    "일정ID": new_c_id,
-                    "구분": c_grp,
-                    "대상시설": c_fac,
-                    "항목명": c_job.strip() or "점검일정",
-                    "예정일": c_due.strftime("%Y-%m-%d"),
-                    "완료일": datetime.date.today().strftime("%Y-%m-%d") if c_st == "완료" else "",
-                    "진행상태": c_st,
-                    "담당자": c_mgr.strip(),
-                    "비고": c_rmk.strip()
+    with tab_m9_2:
+        st.subheader("🔮 ISO 10816 기준 AI 설비 건전도 평가 & 잔여수명(RUL) 시뮬레이터")
+        st.caption("진동 실효치, 베어링 온도, 절연저항을 기준으로 상태 등급과 예상 잔여유효수명(RUL)을 산출합니다.")
+
+        rc1, rc2, rc3, rc4 = st.columns(4)
+        with rc1:
+            diag_eq = st.selectbox("진단 대상 설비", ["단월본장 송풍기 #1", "단월본장 원심탈수기 #1", "총인 공기압축기 #A", "삼가리 반송펌프 #1", "산음 SWPP 교반기"], key="m9_diag_eq")
+        with rc2:
+            diag_vib = st.number_input("진동 속도 실효치 (RMS, mm/s)", min_value=0.1, max_value=25.0, value=2.8, step=0.1, key="m9_diag_vib")
+        with rc3:
+            diag_temp = st.number_input("베어링 구동부 온도 (℃)", min_value=20.0, max_value=130.0, value=58.5, step=1.0, key="m9_diag_temp")
+        with rc4:
+            diag_mega = st.number_input("모터 절연저항 (MΩ)", min_value=0.1, max_value=500.0, value=120.0, step=5.0, key="m9_diag_mega")
+
+        if diag_vib < 2.3 and diag_temp < 65 and diag_mega >= 50:
+            iso_grade, grade_color, rul_days = "Class A (매우 양호)", "#10B981", 450
+            action_guide = "정상 연속 가동 유지. 정기 예방정비(PM) 일정에 따라 점검을 이어가세요."
+        elif diag_vib < 4.5 and diag_temp < 75 and diag_mega >= 10:
+            iso_grade, grade_color, rul_days = "Class B (양호 / 가동 허용)", "#0284C7", 210
+            action_guide = "안정 가동 상태입니다. 차기 정비 시 윤활 상태 및 체결부를 확인하세요."
+        elif diag_vib < 7.1 or diag_temp < 85 or diag_mega < 10:
+            iso_grade, grade_color, rul_days = "Class C (주의 / 조기 점검 권고)", "#F59E0B", 45
+            action_guide = "주의 단계입니다. 벨트/축 정렬, 필터 차압, 절연 상태를 조기에 점검하세요."
+        else:
+            iso_grade, grade_color, rul_days = "Class D (위험 / 즉시 정지 점검)", "#EF4444", 7
+            action_guide = "위험 단계입니다. 전원 차단 및 안전조치 후 이상 원인을 즉시 확인하세요."
+
+        st.markdown(f"""
+        <div style="background:#F8FAFC; border-left:6px solid {grade_color}; border-radius:10px; padding:16px 20px; margin:12px 0;">
+            <div style="font-size:12.5px; font-weight:700; color:#475569;">ISO 10816-3 기준 진단 결과 ({html.escape(diag_eq)})</div>
+            <div style="font-size:22px; font-weight:900; color:{grade_color}; margin:5px 0;">{iso_grade} — 예상 잔여수명(RUL) 약 {rul_days}일</div>
+            <div style="font-size:13px; color:#1E293B;"><b>권고 조치:</b> {action_guide}</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        vib_score = max(0.0, min(100.0, 100.0 - (diag_vib / 7.1) * 60.0))
+        temp_score = max(0.0, min(100.0, 100.0 - (diag_temp / 90.0) * 60.0))
+        mega_score = max(0.0, min(100.0, (diag_mega / 100.0) * 100.0))
+
+        fig_radar = go.Figure()
+        fig_radar.add_trace(go.Scatterpolar(
+            r=[vib_score, temp_score, mega_score, 85.0],
+            theta=["진동 안정성", "온도 마진", "절연 건전도", "가동 내구성"],
+            fill="toself",
+            name=diag_eq,
+            line=dict(color=grade_color, width=2.5),
+        ))
+        fig_radar.update_layout(
+            polar=dict(radialaxis=dict(visible=True, range=[0, 100])),
+            showlegend=False,
+            height=360,
+            margin=dict(l=35, r=35, t=45, b=35),
+        )
+        st.plotly_chart(fig_radar, use_container_width=True)
+
+    with tab_m9_3:
+        st.subheader("🗓️ 예방정비(PM) 스마트 스케줄러 & 체크리스트")
+        df_pm_calc = df_pm.copy()
+        df_pm_calc["잔여일수"] = (pd.to_datetime(df_pm_calc["다음정비일"], errors="coerce") - pd.to_datetime(datetime.date.today())).dt.days
+
+        ed_pm_v2 = st.data_editor(df_pm_calc, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_pm_m9")
+        if st.button("💾 예방정비 스케줄 저장", type="primary", key="btn_save_pm_m9"):
+            ed_pm_v2.to_csv(PM_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("예방정비(PM) 저장", st.session_state.get("user_name"), f"총 {len(ed_pm_v2)}건")
+            st.success("✅ 예방정비 스케줄이 저장되었습니다.")
+            st.rerun()
+
+    with tab_m9_4:
+        st.subheader("📦 예비품 자재 관리 & 스마트 안전재고 발주 알림")
+        df_spare_calc = df_spare.copy()
+        df_spare_calc["현재고"] = pd.to_numeric(df_spare_calc["현재고"], errors="coerce").fillna(0)
+        df_spare_calc["안전재고"] = pd.to_numeric(df_spare_calc["안전재고"], errors="coerce").fillna(0)
+
+        low_stock = df_spare_calc[df_spare_calc["현재고"] < df_spare_calc["안전재고"]]
+        if not low_stock.empty:
+            for _, r_low in low_stock.iterrows():
+                st.warning(f"⚠️ [안전재고 미달 알림] `{r_low['시설명']}` · `{r_low['품목명']}` (현재고: {int(r_low['현재고'])} / 안전재고: {int(r_low['안전재고'])}) — 보관위치: {r_low['보관위치']}")
+
+        ed_spare_v2 = st.data_editor(df_spare_calc, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_spare_m9")
+        if st.button("💾 예비품 재고 마스터 저장", type="primary", key="btn_save_spare_m9"):
+            ed_spare_v2.to_csv(SPARE_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("예비품 재고 저장", st.session_state.get("user_name"), f"총 {len(ed_spare_v2)}건")
+            st.success("✅ 예비품 재고 현황이 저장되었습니다.")
+            st.rerun()
+
+    with tab_m9_5:
+        st.subheader("📜 단월 권역 7개소 설비 마스터 이력카드(설비대장) 조회")
+        sel_card_fac = st.selectbox("조회 시설 선택", [MAIN_PLANT] + SMALL_PLANTS, key="m9_card_fac")
+        st.info(f"선택 시설: **{sel_card_fac}** | 공법: **{PLANT_DESIGN_SPECS[sel_card_fac]['method']}** | 용량: **{PLANT_DESIGN_SPECS[sel_card_fac]['cap']} ㎥/일**")
+        c1, c2 = st.columns(2)
+        with c1:
+            st.markdown("##### 🛠️ 주요 설비 고장이력")
+            st.dataframe(df_fail[df_fail["시설명"] == sel_card_fac], use_container_width=True, hide_index=True)
+        with c2:
+            st.markdown("##### 🗓️ 정기 예방정비(PM) 주기")
+            st.dataframe(df_pm[df_pm["시설명"] == sel_card_fac], use_container_width=True, hide_index=True)
+
+
+# ==============================================================================
+# 10. 강우 비상대응 & 법정검사·민원 일정 관리 (수문학 디지털트윈 & 법정·민원 관제)
+# ==============================================================================
+elif menu == "🌧️ 10. 강우 비상대응 & 법정검사·민원 일정 관리":
+    st.title("🌧️ 강우 비상대응 수문학 디지털 트윈 & 법정·민원 인텔리전스")
+    st.caption("강우 시 유입량(I/I) 피크 예측과 비상대응 일지, 환경부 법정의무검사 D-Day 캘린더, 악취·배수·수질 민원 기록을 한곳에서 관리합니다.")
+
+    RAIN_DB = "danwol_rain_response_master.csv"
+    COMP_DB = "danwol_compliance_schedule_master.csv"
+    COMPLAINT_DB = "danwol_complaints_log_master.csv"
+
+    RAIN_COLS = ["대응ID", "발생일", "강우량_mm", "최대유입량_m3d", "바이패스_여부", "응집제_조정", "협잡물_수거", "비상근무단계", "조치상태", "특이사항"]
+    COMP_COLS = ["일정ID", "구분", "대상시설", "항목명", "주기", "법정기준", "예정일", "완료일", "진행상태", "담당자", "비고"]
+    COMPLAINT_COLS = ["민원ID", "접수일자", "민원유형", "발생위치", "민원인", "주요내용", "현장측정치", "조치결과", "종결여부"]
+
+    def _load_or_init_m10(db_path, cols, seed_rows):
+        if os.path.exists(db_path):
+            try:
+                df_t = pd.read_csv(db_path)
+                for c in cols:
+                    if c not in df_t.columns:
+                        df_t[c] = ""
+                return df_t[cols].copy()
+            except Exception:
+                pass
+        df_s = pd.DataFrame(seed_rows)[cols]
+        df_s.to_csv(db_path, index=False, encoding="utf-8-sig")
+        return df_s
+
+    df_rain = _load_or_init_m10(RAIN_DB, RAIN_COLS, [
+        {"대응ID": "RN-2026-01", "발생일": "2026-09-18", "강우량_mm": 42.0, "최대유입량_m3d": 2380.0, "바이패스_여부": "미발생(정상처리)", "응집제_조정": "염화제이철 15% 증량", "협잡물_수거": "완료", "비상근무단계": "1단계(주의)", "조치상태": "완료", "특이사항": "방류수질 BOD 1.2, T-P 0.048로 안정 유지"},
+        {"대응ID": "RN-2026-02", "발생일": "2026-10-11", "강우량_mm": 68.5, "최대유입량_m3d": 2950.0, "바이패스_여부": "유입조 바이패스 150톤", "응집제_조정": "종침 PAC 긴급 투입", "협잡물_수거": "완료", "비상근무단계": "2단계(경계)", "조치상태": "완료", "특이사항": "우수토실 월류 전 침전지 체류시간 확보"},
+        {"대응ID": "RN-2026-03", "발생일": "2026-11-15", "강우량_mm": 22.0, "최대유입량_m3d": 1910.0, "바이패스_여부": "미발생", "응집제_조정": "통상 주입 유지", "협잡물_수거": "완료", "비상근무단계": "청천/정상", "조치상태": "완료", "특이사항": "관로 파손 등 특이 징후 없음"},
+    ])
+
+    df_comp = _load_or_init_m10(COMP_DB, COMP_COLS, [
+        {"일정ID": "CP-01", "구분": "수질자가측정", "대상시설": MAIN_PLANT, "항목명": "방류수 5대 항목 및 생태독성 자가측정", "주기": "주 1회", "법정기준": "BOD 5 / TOC 15 / T-N 20 / T-P 0.2", "예정일": "2026-12-04", "완료일": "", "진행상태": "예정", "담당자": "환경2팀 실험실", "비고": "공인 분석기관 대행 병행"},
+        {"일정ID": "CP-02", "구분": "폐기물관리", "대상시설": MAIN_PLANT, "항목명": "하수찌꺼기(탈수케익) 유해물질 성분검사", "주기": "분기 1회", "법정기준": "중금속 7개 항목 용출기준", "예정일": "2026-12-15", "완료일": "", "진행상태": "진행중", "담당자": "환경2팀 탈수", "비고": "한국환경종합연구원 시료채취 예정"},
+        {"일정ID": "CP-03", "구분": "전기안전관리", "대상시설": MAIN_PLANT, "항목명": "고압 수전설비(ALTS/변압기) 정기점검", "주기": "월 1회", "법정기준": "전기안전관리법 제22조", "예정일": "2026-12-10", "완료일": "", "진행상태": "예정", "담당자": "전기안전공사/담당", "비고": "비상발전기 무부하 시운전 포함"},
+        {"일정ID": "CP-04", "구분": "악취방지법", "대상시설": MAIN_PLANT, "항목명": "포집 배출구 복합악취 자가측정", "주기": "반기 1회", "법정기준": "희석배수 500 이하", "예정일": "2026-11-20", "완료일": "2026-11-19", "진행상태": "완료", "담당자": "환경2팀", "비고": "측정치 300 이하로 적합 달성"},
+    ])
+
+    df_complaints = _load_or_init_m10(COMPLAINT_DB, COMPLAINT_COLS, [
+        {"민원ID": "CV-2026-01", "접수일자": "2026-10-18", "민원유형": "악취", "발생위치": "단월면 삼가리 마을 인접 맨홀", "민원인": "주민대표", "주요내용": "비 온 뒤 오수관로 주변 냄새 발생", "현장측정치": "H2S 0.02ppm (기준 0.06 미만)", "조치결과": "관로 퇴적물 제트세정 및 트랩 점검 완료", "종결여부": "종결"},
+        {"민원ID": "CV-2026-02", "접수일자": "2026-11-02", "민원유형": "배수불량", "발생위치": "산음리 소규모처리시설 유입 맨홀", "민원인": "인근 농가", "주요내용": "우천 시 우수 유입으로 맨홀 뚜껑 들뜸 우려", "현장측정치": "유입 수위 만수위 근접", "조치결과": "통기구 확보 및 주변 배수로 정비", "종결여부": "종결"},
+    ])
+
+    tab_m10_1, tab_m10_2, tab_m10_3, tab_m10_4 = st.tabs([
+        "🌧️ 1. 강우-유입량(I/I) 디지털 트윈 & 바이패스 조기경보",
+        "⚡ 2. 비상근무(1·2·3단계) 가동 및 강우 비상대응 일지",
+        "📅 3. 환경부 법정의무검사·안전진단 D-Day 캘린더",
+        "🗣️ 4. 하수도 악취·수질 민원 스마트 인텔리전스 & 종결보고",
+    ])
+
+    with tab_m10_1:
+        st.subheader("🌧️ 강우-유입량(I/I) 디지털 트윈 수문학 시뮬레이터")
+        sc1, sc2, sc3 = st.columns(3)
+        with sc1:
+            rain_input = st.slider("예상 강우량 (mm/hr)", min_value=0, max_value=80, value=25, step=5, key="m10_rain_sl")
+        with sc2:
+            duration_hr = st.slider("강우 지속시간 (시간)", min_value=1, max_value=12, value=4, step=1, key="m10_dur_sl")
+        with sc3:
+            soil_sat = st.selectbox("토양 포화도 (선행 강우 유무)", ["보통 (건조)", "높음 (최근 3일 내 강우)", "포화 (장마철 누적강우)"], key="m10_soil_sel")
+
+        c_factor = 0.35 if "건조" in soil_sat else (0.55 if "높음" in soil_sat else 0.75)
+        peak_inflow = round(1700.0 * 0.95 + (rain_input * duration_hr * c_factor * 18.5), 1)
+        tc_hours = max(1.5, round(3.5 - (rain_input / 40.0), 1))
+        flow_cap_pct = round((peak_inflow / 1700.0) * 100.0, 1)
+
+        if peak_inflow <= 1700.0 * 1.2:
+            alarm_status, alarm_color = "🟢 정상 (KNR+IPR 전량 처리 가능)", "#10B981"
+            rec_action = "평시 송풍 및 반송 슬러지율 유지, 우수토실 모니터링을 지속하세요."
+        elif peak_inflow <= 1700.0 * 1.5:
+            alarm_status, alarm_color = "🟡 주의 (비상 1단계 기준 / 용량 초과 가동)", "#F59E0B"
+            rec_action = "침전지 체류시간 단축에 대비해 IPR 염화제이철/PAC 주입률 15% 증량을 검토하세요."
+        else:
+            alarm_status, alarm_color = "🔴 경계/위험 (비상 2단계 기준 / 월류 방지 대응)", "#EF4444"
+            rec_action = "유입 분배조 조절, 협잡물 스크린 수시 인양, 탈수기 가동 여력을 확보하세요."
+
+        st.markdown(f"""
+        <div style="background:#F8FAFC; border:1px solid #CBD5E1; border-left:6px solid {alarm_color}; border-radius:10px; padding:16px 20px; margin:12px 0;">
+            <div style="font-size:12px; font-weight:700; color:#475569;">실시간 유입부하 수문학 시뮬레이션 결과</div>
+            <div style="font-size:21px; font-weight:900; color:{alarm_color}; margin:5px 0;">예상 피크 유입량: {peak_inflow:,.1f} ㎥/일 (설계대비 {flow_cap_pct}%) — 피크 도달 약 {tc_hours}시간 후</div>
+            <div style="font-size:13px; color:#1E293B;"><b>상태:</b> {alarm_status}<br><b>공정 조치 지침:</b> {rec_action}</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        time_steps = [f"+{i}시간" for i in range(1, 9)]
+        flow_curve = [
+            round(1700.0 * 0.95 + (peak_inflow - 1700.0 * 0.95) * np.exp(-((i - tc_hours) ** 2) / 3.5), 1)
+            for i in range(1, 9)
+        ]
+        max_fl_y = max(2200.0, max(flow_curve) * 1.25)
+        fig_hydro = go.Figure()
+        fig_hydro.add_trace(go.Scatter(
+            x=time_steps,
+            y=flow_curve,
+            mode="lines+markers+text",
+            name="예상 유입량(㎥/일)",
+            text=[f"{v:,.0f}" for v in flow_curve],
+            textposition="top center",
+            line=dict(color="#0284C7", width=3),
+        ))
+        fig_hydro.add_hline(y=1700.0, line_dash="dash", line_color="#EF4444", annotation_text="단월 시설용량 (1,700㎥/일)")
+        fig_hydro.update_layout(
+            height=360,
+            margin=dict(l=20, r=20, t=60, b=35),
+            plot_bgcolor="#FFFFFF",
+            paper_bgcolor="#FFFFFF",
+            yaxis=dict(range=[0, max_fl_y], showgrid=True, gridcolor="#F1F5F9"),
+        )
+        st.plotly_chart(fig_hydro, use_container_width=True)
+
+    with tab_m10_2:
+        st.subheader("⚡ 비상근무 단계별 발령 및 강우 비상대응 일지")
+        b1, b2, b3 = st.columns(3)
+        b1.info("🟢 **1단계 (주의 - 일강우 30mm 이상)**: 시설 순찰 강화, 비상연락망 점검")
+        b2.warning("🟡 **2단계 (경계 - 일강우 50mm 이상)**: 조별 비상대기, 유입스크린 수시 인양")
+        b3.error("🔴 **3단계 (심각 - 일강우 80mm 이상)**: 비상근무 체제 가동, 방류수질 집중 모니터링")
+
+        with st.form("add_rain_response_form"):
+            rc1, rc2, rc3, rc4 = st.columns(4)
+            with rc1: rn_dt = st.date_input("강우 일자", datetime.date.today(), key="m10_rn_dt")
+            with rc2: rn_mm = st.number_input("일 강우량 (mm)", min_value=0.0, value=35.0, step=1.0, key="m10_rn_mm")
+            with rc3: rn_flow = st.number_input("최대 유입량 (㎥/일)", min_value=0.0, value=2250.0, step=10.0, key="m10_rn_fl")
+            with rc4: rn_step = st.selectbox("발령 단계", ["청천/정상", "1단계(주의)", "2단계(경계)", "3단계(심각)"], key="m10_rn_st")
+
+            rc5, rc6, rc7 = st.columns(3)
+            with rc5: rn_byp = st.selectbox("바이패스 상태", ["미발생(전량처리)", "유입조 일부월류", "1차 간이바이패스"], key="m10_rn_byp")
+            with rc6: rn_chem = st.text_input("응집제 조정 내역", value="IPR 염화제이철 10% 증량 주입", key="m10_rn_ch")
+            with rc7: rn_scr = st.selectbox("스크린 협잡물 수거", ["정상 완료", "협잡물 다량 수거", "조치중"], key="m10_rn_scr")
+
+            rn_note = st.text_area("특이사항 및 수질 영향", placeholder="방류수질 TMS 이상 유무, 인근 하천 탁도 및 관로 상태 등 기재", key="m10_rn_note")
+
+            if st.form_submit_button("💾 강우 비상대응 일지 저장", type="primary", use_container_width=True):
+                new_rid = f"RN-{datetime.datetime.now(KST).strftime('%Y%m%d%H%M%S')}"
+                new_rn_row = pd.DataFrame([{
+                    "대응ID": new_rid,
+                    "발생일": rn_dt.strftime("%Y-%m-%d"),
+                    "강우량_mm": float(rn_mm),
+                    "최대유입량_m3d": float(rn_flow),
+                    "바이패스_여부": rn_byp,
+                    "응집제_조정": rn_chem.strip(),
+                    "협잡물_수거": rn_scr,
+                    "비상근무단계": rn_step,
+                    "조치상태": "완료",
+                    "특이사항": rn_note.strip(),
                 }])
-                df_c_comb = pd.concat([df_comp_init, df_add_c], ignore_index=True)
-                df_c_comb.to_csv(COMP_DB, index=False, encoding="utf-8-sig")
-                log_audit_event("법정검사/민원 일정 추가", st.session_state.get("user_name"), f"ID: {new_c_id}, 항목: {c_job}")
-                st.success("✅ 일정이 추가되었습니다.")
+                df_comb_rn = pd.concat([df_rain, new_rn_row], ignore_index=True)
+                df_comb_rn.to_csv(RAIN_DB, index=False, encoding="utf-8-sig")
+                log_audit_event("강우 비상대응 일지 추가", st.session_state.get("user_name"), f"ID: {new_rid}")
+                st.success("✅ 강우 비상대응 일지 저장 완료")
                 st.rerun()
 
-        st.markdown("##### ✏️ 법정검사·민원 일정 표 직접 수정")
-        ed_comp = st.data_editor(df_comp_init, num_rows="dynamic", use_container_width=True, hide_index=True, key="m11_comp_editor")
-        if st.button("💾 법정검사/민원 일정 저장", type="primary", key="m11_save_comp_btn"):
-            ed_comp.to_csv(COMP_DB, index=False, encoding="utf-8-sig")
-            log_audit_event("법정검사/민원 일정 저장", st.session_state.get("user_name"), f"총 {len(ed_comp)}건")
-            st.success("✅ 일정 변경사항이 저장되었습니다.")
+        st.markdown("##### 📋 강우 대응 이력 마스터 DB")
+        ed_rain_v2 = st.data_editor(df_rain, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_rain_m10")
+        if st.button("💾 강우 대응 수정사항 저장", type="primary", key="btn_save_rain_m10"):
+            ed_rain_v2.to_csv(RAIN_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("강우 대응 이력 저장", st.session_state.get("user_name"), f"총 {len(ed_rain_v2)}건")
+            st.success("✅ 저장되었습니다.")
+            st.rerun()
+
+    with tab_m10_3:
+        st.subheader("📅 환경부 법정의무검사 & 안전진단 D-Day 통합 캘린더")
+        df_comp_calc = df_comp.copy()
+        df_comp_calc["예정일_dt"] = pd.to_datetime(df_comp_calc["예정일"], errors="coerce")
+        df_comp_calc["D-Day"] = (df_comp_calc["예정일_dt"] - pd.to_datetime(datetime.date.today())).dt.days
+
+        ed_comp_v2 = st.data_editor(
+            df_comp_calc.drop(columns=["예정일_dt"], errors="ignore"),
+            num_rows="dynamic",
+            use_container_width=True,
+            hide_index=True,
+            key="ed_comp_m10",
+        )
+        if st.button("💾 법정검사 스케줄 저장", type="primary", key="btn_save_comp_m10"):
+            save_cols = [c for c in COMP_COLS if c in ed_comp_v2.columns]
+            ed_comp_v2[save_cols].to_csv(COMP_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("법정검사 스케줄 저장", st.session_state.get("user_name"), f"총 {len(ed_comp_v2)}건")
+            st.success("✅ 법정검사 스케줄이 저장되었습니다.")
+            st.rerun()
+
+    with tab_m10_4:
+        st.subheader("🗣️ 하수도 악취·수질 주민 민원 스마트 인텔리전스 & 종결보고")
+        with st.expander("➕ 신규 민원 접수 및 현장 조사 기록 등록", expanded=False):
+            with st.form("add_complaint_form"):
+                m_c1, m_c2, m_c3 = st.columns(3)
+                with m_c1: cv_dt = st.date_input("접수일자", datetime.date.today(), key="m10_cv_dt")
+                with m_c2: cv_type = st.selectbox("민원 구분", ["악취", "배수불량/역류", "수질/방류수", "소음/진동", "기타"], key="m10_cv_tp")
+                with m_c3: cv_loc = st.text_input("발생 위치", placeholder="예: 단월면 보룡리 마을회관 부근 맨홀", key="m10_cv_loc")
+
+                m_c4, m_c5 = st.columns(2)
+                with m_c4: cv_who = st.text_input("민원인", placeholder="성명 또는 주민대표", key="m10_cv_who")
+                with m_c5: cv_val = st.text_input("현장 계측치", placeholder="예: H2S 0.01ppm, 관로 유속 0.8m/s", key="m10_cv_val")
+
+                cv_txt = st.text_area("민원 제기 내용", key="m10_cv_txt")
+                cv_act = st.text_area("현장 원인 파악 및 조치 결과", key="m10_cv_act")
+
+                if st.form_submit_button("💾 민원 처리 기록 등록", type="primary", use_container_width=True):
+                    new_cid = f"CV-{datetime.datetime.now(KST).strftime('%Y%m%d%H%M%S')}"
+                    new_cv_row = pd.DataFrame([{
+                        "민원ID": new_cid,
+                        "접수일자": cv_dt.strftime("%Y-%m-%d"),
+                        "민원유형": cv_type,
+                        "발생위치": cv_loc.strip(),
+                        "민원인": cv_who.strip(),
+                        "주요내용": cv_txt.strip(),
+                        "현장측정치": cv_val.strip(),
+                        "조치결과": cv_act.strip(),
+                        "종결여부": "종결",
+                    }])
+                    df_comb_cv = pd.concat([df_complaints, new_cv_row], ignore_index=True)
+                    df_comb_cv.to_csv(COMPLAINT_DB, index=False, encoding="utf-8-sig")
+                    log_audit_event("민원 처리 기록 추가", st.session_state.get("user_name"), f"ID: {new_cid}")
+                    st.success(f"✅ 민원 접수 및 조치 등록 완료 ({new_cid})")
+                    st.rerun()
+
+        st.markdown("##### 📋 민원 처리 대장")
+        ed_cv = st.data_editor(df_complaints, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_cv_m10")
+        if st.button("💾 민원 대장 저장", type="primary", key="btn_save_cv_m10"):
+            ed_cv.to_csv(COMPLAINT_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("민원 대장 저장", st.session_state.get("user_name"), f"총 {len(ed_cv)}건")
+            st.success("✅ 민원 대장이 저장되었습니다.")
             st.rerun()
 
 
-# -------------------------------------------------------------
-# 12. 소규모·개인하수 순회점검 & 전력량계 검침 관리대장 (독립 메뉴)
-# -------------------------------------------------------------
 elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검침 관리대장":
     st.title("🏡 소규모 · 개인하수 순회점검 & 전력량계 검침 관리대장")
     st.caption("소규모 검침판 입력 시 `1. 소규모 운영일지(2026).xlsx` 및 영구 보관함·마스터 DB에 자동 적체되며, 검침판의 글자 수·표기·배치(소 규 모 / 개 인 하 수)를 그대로 반영합니다.")
