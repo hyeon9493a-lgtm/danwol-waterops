@@ -7503,8 +7503,9 @@ elif menu == "🌧️ 10. 강우 비상대응 & 법정검사·민원 일정 관�
 # -------------------------------------------------------------
 elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검침 관리대장":
     st.title("🏡 소규모 · 개인하수 순회점검 & 전력량계 검침 관리대장")
-    st.caption("소규모 6개소(산음·삼가리·진목·몰운·단월마을·당의) 및 개인하수 6개소(석산리·음지·양지·복지회관·인이피·돌고개)의 현장 순회점검과 전력량계 검침(kWh)을 기록하고, 한글(HWPX)·PDF·엑셀(XLSX)로 다운로드·인쇄 및 영구 보관합니다.")
+    st.caption("소규모 검침판 입력 시 `1. 소규모 운영일지(2026).xlsx` 및 영구 보관함·마스터 DB에 자동 적체되며, 검침판의 글자 수·표기·배치(소 규 모 / 개 인 하 수)를 그대로 반영합니다.")
 
+    SMALL_LOG_XLSX_PATH = "1. 소규모 운영일지(2026).xlsx"
     PATROL_DB = "danwol_patrol_checklist_master.csv"
     PATROL_RECORD_DIR = "patrol_records"
     if not os.path.exists(PATROL_RECORD_DIR):
@@ -7552,6 +7553,96 @@ elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검�
         ])[PATROL_COLS]
         df_seed.to_csv(PATROL_DB, index=False, encoding="utf-8-sig")
         return df_seed
+
+    def _accumulate_into_small_log_excel(target_xlsx, yr_v, mo_v, day_v, small_dict, priv_dict):
+        wb_target = None
+        if os.path.exists(target_xlsx):
+            try:
+                wb_target = openpyxl.load_workbook(target_xlsx)
+            except Exception:
+                wb_target = None
+        if wb_target is None:
+            wb_target = openpyxl.Workbook()
+            ws_def = wb_target.active
+            ws_def.title = "검침판_적체"
+
+        sheet_map = {
+            "삼가리": "삼가리",
+            "몰운": "몰운리",
+            "단월마을": "단월마을",
+            "당의마을": "당의",
+            "산음리": "산음리",
+            "보룡리": "보룡리(진목)",
+        }
+        updated_list = []
+        for k_fac, s_name in sheet_map.items():
+            if s_name in wb_target.sheetnames:
+                ws = wb_target[s_name]
+                f_info = small_dict.get(k_fac, {})
+                last_pwr_r = None
+                for r in range(1, ws.max_row + 1):
+                    if "2. 전력량" in str(ws.cell(r, 1).value or ""):
+                        last_pwr_r = r
+                if last_pwr_r is not None:
+                    plant_r = last_pwr_r + 2
+                    pump_r = last_pwr_r + 3
+                    pwr_candidates = [
+                        f_info.get("pwr_10"), f_info.get("pwr_11"), f_info.get("pwr_12"),
+                        f_info.get("pwr_13"), f_info.get("pwr_3"), f_info.get("pwr_4"), f_info.get("pwr_7")
+                    ]
+                    valid_pwrs = [v for v in pwr_candidates if str(v or "").strip() != ""]
+                    if valid_pwrs:
+                        try:
+                            num_val = float(str(valid_pwrs[-1]).replace(",", "").strip())
+                            ws.cell(plant_r, 3).value = int(num_val) if num_val.is_integer() else round(num_val, 3)
+                            updated_list.append(s_name)
+                        except Exception:
+                            pass
+                    relay_candidates = [f_info.get("relay_7"), f_info.get("relay_8")]
+                    valid_relays = [v for v in relay_candidates if str(v or "").strip() != ""]
+                    if valid_relays and pump_r <= ws.max_row:
+                        if "중계" in str(ws.cell(pump_r, 1).value or "") or "펌프" in str(ws.cell(pump_r, 1).value or ""):
+                            try:
+                                r_num_val = float(str(valid_relays[-1]).replace(",", "").strip())
+                                ws.cell(pump_r, 3).value = int(r_num_val) if r_num_val.is_integer() else round(r_num_val, 3)
+                            except Exception:
+                                pass
+
+        # 검침판 적체 시트 기록 추가/갱신
+        log_sh_name = "검침판_적체"
+        if log_sh_name not in wb_target.sheetnames:
+            ws_log = wb_target.create_sheet(title=log_sh_name)
+            ws_log.append(["기준연월일", "시설구분", "시설항목", "전력", "수온", "ph", "유입/유량", "방류", "중계/비고"])
+        else:
+            ws_log = wb_target[log_sh_name]
+
+        dt_label = f"{yr_v}년 {mo_v:02d}월 {str(day_v or '').strip()}일".strip()
+        for fk, fvals in small_dict.items():
+            pwr_joined = " / ".join([f"{k}:{v}" for k, v in fvals.items() if k.startswith("pwr_") and str(v or "").strip()])
+            temp_joined = " / ".join([str(v) for k, v in fvals.items() if k.startswith("temp_") and str(v or "").strip()])
+            ph_joined = " / ".join([str(v) for k, v in fvals.items() if k.startswith("ph_") and str(v or "").strip()])
+            relay_joined = " / ".join([f"{k}:{v}" for k, v in fvals.items() if k.startswith("relay_") and str(v or "").strip()])
+            if any([pwr_joined, temp_joined, ph_joined, fvals.get("flow_in"), fvals.get("flow_out"), fvals.get("flow"), relay_joined]):
+                ws_log.append([
+                    dt_label, "소규모", f"({fk})", pwr_joined, temp_joined, ph_joined,
+                    str(fvals.get("flow_in") or fvals.get("flow") or ""),
+                    str(fvals.get("flow_out") or ""), relay_joined
+                ])
+
+        for pk, pvals in priv_dict.items():
+            pwr_p = " / ".join([f"{k}:{v}" for k, v in pvals.items() if k.startswith("pwr_") and str(v or "").strip()])
+            temp_p = " / ".join([str(v) for k, v in pvals.items() if k.startswith("temp_") and str(v or "").strip()])
+            ph_p = " / ".join([str(v) for k, v in pvals.items() if k.startswith("ph_") and str(v or "").strip()])
+            if any([pwr_p, temp_p, ph_p, pvals.get("flow"), pvals.get("note")]):
+                ws_log.append([
+                    dt_label, "개인하수", pk, pwr_p, temp_p, ph_p,
+                    str(pvals.get("flow") or ""), "", str(pvals.get("note") or "")
+                ])
+
+        wb_target.save(target_xlsx)
+        out_buf_xl = io.BytesIO()
+        wb_target.save(out_buf_xl)
+        return True, out_buf_xl.getvalue(), updated_list
 
     def generate_patrol_excel(df_data, report_title="소규모·개인하수처리시설 순회점검 및 전력량계 검침 관리대장"):
         wb = openpyxl.Workbook()
@@ -7695,73 +7786,287 @@ elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검�
     df_patrol = _load_patrol_db()
 
     tab_p1, tab_p2, tab_p3, tab_p4 = st.tabs([
-        "✍️ 1. 순회점검 & 전력량계 검침 등록",
+        "📋 1. 소규모 검침판 입력 & 운영일지 자동 적체",
         "📊 2. 점검·전력검침 표 수정 & 분석 차트",
         "🖨️ 3. 공인 점검보고서 인쇄 및 3종 파일 다운로드",
         "🗂️ 4. 순회점검 전용 보관소 및 백업 센터"
     ])
 
     with tab_p1:
-        st.markdown("##### 📱 현장 순회점검 및 전력량계 검침 등록")
-        with st.form("form_patrol_kwh"):
-            c1, c2, c3, c4 = st.columns(4)
-            with c1: p_date = st.date_input("점검일자", datetime.date.today(), key="pt_d")
-            with c2: p_cat = st.selectbox("시설 구분", ["소규모 6개소", "개인하수 6개소"], key="pt_c")
-            with c3:
-                cand_list = SMALL_PLANTS if "소규모" in p_cat else PRIVATE_PLANTS
-                p_name = st.selectbox("대상 시설명", cand_list, key="pt_n")
-            with c4: p_worker = st.text_input("점검자 성명", value=st.session_state.get("user_name", "이현진"), key="pt_w")
+        st.markdown("##### 📋 소규모 · 개인하수 검침판 (글자 수·표기·배치 100% 동일 유지)")
+        st.caption("우측 상단 날짜(예: `2026년 11월   일`)와 좌측 `소 규 모` / 우측 `개 인 하 수` 검침판에 값을 입력한 뒤 **[💾 소규모 운영일지(2026).xlsx 자동 적체 저장]**을 누르면 운영일지에 즉시 적체됩니다.")
 
-            p_spec_str = PLANT_FULL_SPECS.get(p_name, "공정 설비")
-            st.info(f"🏛️ **대상 시설**: **{p_name}** | ⚙️ **시설 사양**: `{p_spec_str}`")
+        # 상단 날짜 헤더 (글자수 및 간격 동일)
+        d_col_l, d_col_r = st.columns([2.2, 1.0])
+        with d_col_r:
+            hdr_c1, hdr_c2, hdr_c3, hdr_c4 = st.columns([1.1, 0.9, 0.8, 0.7])
+            with hdr_c1:
+                yr_in = st.text_input("연도", value="2026", key="kp_yr", label_visibility="collapsed")
+            with hdr_c2:
+                mo_in = st.text_input("월", value="11", key="kp_mo", label_visibility="collapsed")
+            with hdr_c3:
+                day_in = st.text_input("일", value="", placeholder="일", key="kp_day", label_visibility="collapsed")
+            with hdr_c4:
+                st.markdown("<div style='padding-top:7px; font-weight:700;'>년&nbsp;&nbsp;월&nbsp;&nbsp;&nbsp;일</div>", unsafe_allow_html=True)
 
-            st.markdown("###### ⚡ [전력량계 검침] 지침 및 일일 사용량 (kWh)")
-            e1, e2, e3, e4 = st.columns(4)
-            with e1: p_prev = st.number_input("전력량계 전일지침 (kWh)", min_value=0.0, max_value=9999999.0, value=14210.0, step=1.0, format="%.1f")
-            with e2: p_cur = st.number_input("전력량계 금일지침 (kWh)", min_value=0.0, max_value=9999999.0, value=14258.0, step=1.0, format="%.1f")
-            with e3:
-                calc_diff = max(0.0, round(p_cur - p_prev, 1))
-                p_diff = st.number_input("일일 전력사용량 (kWh, 자동계산)", min_value=0.0, max_value=50000.0, value=calc_diff, step=0.5, format="%.1f")
-            with e4: p_meter_st = st.selectbox("계량기 회전/수전 상태", ["정상", "주의 (회전이상/오차)", "이상 (정지/파손)"])
+        small_inputs = {k: {} for k in ["삼가리", "몰운", "단월마을", "당의마을", "산음리", "보룡리"]}
+        priv_inputs = {k: {} for k in ["섬이마을", "음지", "양지", "돌고개", "인이피", "복지회관", "삼성리 중계"]}
 
-            st.markdown("###### 🔍 설비 상태 체크 (정상/주의/이상)")
-            s1, s2, s3, s4 = st.columns(4)
-            with s1: st_lvl = st.selectbox("1. 수위조절기/유량계", ["정상", "주의 (슬러지부착)", "이상 (센서오작동)"])
-            with s2: st_air = st.selectbox("2. 폭기장치/송풍기", ["정상", "주의 (소음·발열)", "이상 (정지·단선)"])
-            with s3: st_pump = st.selectbox("3. 교반기/수중펌프", ["정상", "주의 (진동·과열)", "이상 (기동불량)"])
-            with s4: st_env = st.selectbox("4. 주변환경/악취", ["양호", "보통", "개선필요 (악취·누출)"])
+        col_left_board, col_right_board = st.columns(2)
 
-            a1, a2 = st.columns(2)
-            with a1: p_act = st.text_area("현장 점검 및 조치내용", placeholder="예: 유량조정조 오뚜기 세척 및 전력량계 검침 완료", height=75)
-            with a2: p_note = st.text_area("현장 특이사항", placeholder="예: 전력량계 정상 회전, 방류수 외관 투명 양호", height=75)
-            p_next = st.text_input("차기 점검 시 조치계획", placeholder="예: 차기 순회 시 송풍기 흡입필터 차압 점검")
+        with col_left_board:
+            st.markdown("<div style='border:1px solid #000; text-align:center; font-weight:800; padding:4px; background:#F8FAFC;'>소 규 모</div>", unsafe_allow_html=True)
 
-            if st.form_submit_button("💾 순회점검 & 전력검침 기록 영구 저장", type="primary", use_container_width=True):
-                new_pid = f"PT-{datetime.datetime.now(KST).strftime('%Y%m%d-%H%M%S')}"
-                df_new = pd.DataFrame([{
-                    "점검ID": new_pid,
-                    "점검일": p_date.strftime("%Y-%m-%d"),
-                    "시설구분": "소규모" if "소규모" in p_cat else "개인하수",
-                    "시설명": p_name,
-                    "공법_용량": p_spec_str,
-                    "점검자": p_worker.strip(),
-                    "전력_전일지침_kWh": float(p_prev),
-                    "전력_금일지침_kWh": float(p_cur),
-                    "전력사용량_kWh": float(p_diff),
-                    "전력계량기_상태": p_meter_st.split()[0],
-                    "수위_유량계": st_lvl.split()[0],
-                    "폭기_송풍기": st_air.split()[0],
-                    "교반기_펌프": st_pump.split()[0],
-                    "주변환경_악취": st_env.split()[0],
-                    "조치내용": p_act.strip() or "정기 순회점검 및 검침 완료",
-                    "특이사항": p_note.strip(),
-                    "차기_조치계획": p_next.strip()
-                }])
-                df_comb = pd.concat([df_patrol, df_new], ignore_index=True)
-                df_comb.to_csv(PATROL_DB, index=False, encoding="utf-8-sig")
-                log_audit_event("순회점검 및 전력검침 등록", p_worker.strip(), f"시설: {p_name}, 전력: {p_diff}kWh")
-                st.success(f"✅ [{p_name}] 순회점검 및 전력량계 검침({p_diff} kWh)이 영구 저장되었습니다!")
-                st.rerun()
+            # (삼가리)
+            with st.container(border=True):
+                st.markdown("**(삼가리)**")
+                r1c1, r1c2 = st.columns([1, 1])
+                small_inputs["삼가리"]["pwr_10"] = r1c1.text_input("전력 10:", key="sm_sam_p10", placeholder="전력 10:")
+                r1c2.write("")
+                r2c1, r2c2 = st.columns([1, 1])
+                small_inputs["삼가리"]["pwr_11"] = r2c1.text_input("11:", key="sm_sam_p11", placeholder="11:")
+                r2c2.write("")
+                r3c1, r3c2, r3c3 = st.columns([1.2, 1, 1])
+                small_inputs["삼가리"]["pwr_12"] = r3c1.text_input("12:", key="sm_sam_p12", placeholder="12:")
+                small_inputs["삼가리"]["temp_12"] = r3c2.text_input("수온", key="sm_sam_t12", placeholder="수온")
+                small_inputs["삼가리"]["ph_12"] = r3c3.text_input("ph", key="sm_sam_ph12", placeholder="ph")
+                r4c1, r4c2, r4c3 = st.columns([1.2, 1, 1])
+                small_inputs["삼가리"]["pwr_13"] = r4c1.text_input("13:", key="sm_sam_p13", placeholder="13:")
+                small_inputs["삼가리"]["temp_13"] = r4c2.text_input("수온", key="sm_sam_t13", placeholder="수온")
+                small_inputs["삼가리"]["ph_13"] = r4c3.text_input("ph", key="sm_sam_ph13", placeholder="ph")
+                r5c1, r5c2 = st.columns([1, 1])
+                small_inputs["삼가리"]["flow_in"] = r5c1.text_input("유입 :", key="sm_sam_fi", placeholder="유입 :")
+                small_inputs["삼가리"]["flow_out"] = r5c2.text_input("방류 :", key="sm_sam_fo", placeholder="방류 :")
+                r6c1, r6c2, r6c3 = st.columns([1.2, 1, 1])
+                r6c1.markdown("<div style='padding-top:7px; font-weight:600;'>삼가리중계</div>", unsafe_allow_html=True)
+                small_inputs["삼가리"]["relay_7"] = r6c2.text_input("7번:", key="sm_sam_r7", placeholder="7번:")
+                small_inputs["삼가리"]["relay_8"] = r6c3.text_input("8번:", key="sm_sam_r8", placeholder="8번:")
+
+            # (몰운)
+            with st.container(border=True):
+                st.markdown("**(몰운)**")
+                m1c1, m1c2 = st.columns([1, 1])
+                small_inputs["몰운"]["pwr_3"] = m1c1.text_input("전력 3 :", key="sm_mol_p3", placeholder="전력 3 :")
+                m1c2.write("")
+                m2c1, m2c2, m2c3 = st.columns([1.2, 1, 1])
+                small_inputs["몰운"]["pwr_4"] = m2c1.text_input("4 :", key="sm_mol_p4", placeholder="4 :")
+                small_inputs["몰운"]["temp_4"] = m2c2.text_input("수온", key="sm_mol_t4", placeholder="수온")
+                small_inputs["몰운"]["ph_4"] = m2c3.text_input("ph", key="sm_mol_ph4", placeholder="ph")
+                m3c1, m3c2, m3c3 = st.columns([1.2, 1, 1])
+                m3c1.write("")
+                small_inputs["몰운"]["temp_sub"] = m3c2.text_input("수온", key="sm_mol_ts", placeholder="수온")
+                small_inputs["몰운"]["ph_sub"] = m3c3.text_input("ph", key="sm_mol_phs", placeholder="ph")
+                small_inputs["몰운"]["flow"] = st.text_input("유량 :", key="sm_mol_fl", placeholder="유량 :")
+
+            # (단월마을)
+            with st.container(border=True):
+                st.markdown("**(단월마을)**")
+                dw1, dw2, dw3 = st.columns([1.2, 1, 1])
+                small_inputs["단월마을"]["pwr_10"] = dw1.text_input("전력 10:", key="sm_dw_p10", placeholder="전력 10:")
+                small_inputs["단월마을"]["temp_10"] = dw2.text_input("수온", key="sm_dw_t10", placeholder="수온")
+                small_inputs["단월마을"]["ph_10"] = dw3.text_input("ph", key="sm_dw_ph10", placeholder="ph")
+                dw2_1, dw2_2, dw2_3 = st.columns([1.2, 1, 1])
+                small_inputs["단월마을"]["pwr_11"] = dw2_1.text_input("11:", key="sm_dw_p11", placeholder="11:")
+                small_inputs["단월마을"]["temp_11"] = dw2_2.text_input("수온", key="sm_dw_t11", placeholder="수온")
+                small_inputs["단월마을"]["ph_11"] = dw2_3.text_input("ph", key="sm_dw_ph11", placeholder="ph")
+                dw3_1, dw3_2, dw3_3 = st.columns([1.2, 1, 1])
+                small_inputs["단월마을"]["pwr_12"] = dw3_1.text_input("12:", key="sm_dw_p12", placeholder="12:")
+                dw3_2.write(""); dw3_3.write("")
+                dw4_1, dw4_2, dw4_3 = st.columns([1.2, 1, 1])
+                small_inputs["단월마을"]["pwr_13"] = dw4_1.text_input("13:", key="sm_dw_p13", placeholder="13:")
+                dw4_2.write(""); dw4_3.write("")
+                small_inputs["단월마을"]["flow"] = st.text_input("유량 :", key="sm_dw_fl", placeholder="유량 :")
+
+            # (당의마을)
+            with st.container(border=True):
+                st.markdown("**(당의마을)**")
+                dg1_1, dg1_2 = st.columns([1, 1])
+                small_inputs["당의마을"]["pwr_10"] = dg1_1.text_input("전력 10:", key="sm_dg_p10", placeholder="전력 10:")
+                dg1_2.write("")
+                dg2_1, dg2_2, dg2_3 = st.columns([1.2, 1, 1])
+                small_inputs["당의마을"]["pwr_11"] = dg2_1.text_input("11:", key="sm_dg_p11", placeholder="11:")
+                small_inputs["당의마을"]["temp_11"] = dg2_2.text_input("수온", key="sm_dg_t11", placeholder="수온")
+                small_inputs["당의마을"]["ph_11"] = dg2_3.text_input("ph", key="sm_dg_ph11", placeholder="ph")
+                dg3_1, dg3_2, dg3_3 = st.columns([1.2, 1, 1])
+                small_inputs["당의마을"]["pwr_12"] = dg3_1.text_input("12:", key="sm_dg_p12", placeholder="12:")
+                small_inputs["당의마을"]["temp_12"] = dg3_2.text_input("수온", key="sm_dg_t12", placeholder="수온")
+                small_inputs["당의마을"]["ph_12"] = dg3_3.text_input("ph", key="sm_dg_ph12", placeholder="ph")
+                dg4_1, dg4_2, dg4_3 = st.columns([1.2, 1, 1])
+                small_inputs["당의마을"]["pwr_13"] = dg4_1.text_input("13:", key="sm_dg_p13", placeholder="13:")
+                dg4_2.write(""); dg4_3.write("")
+                small_inputs["당의마을"]["flow"] = st.text_input("유량 :", key="sm_dg_fl", placeholder="유량 :")
+
+            # (산음리)
+            with st.container(border=True):
+                st.markdown("**(산음리)**")
+                sa1_1, sa1_2 = st.columns([1, 1])
+                small_inputs["산음리"]["pwr_10"] = sa1_1.text_input("전력 10:", key="sm_sa_p10", placeholder="전력 10:")
+                sa1_2.write("")
+                sa2_1, sa2_2, sa2_3 = st.columns([1.2, 1, 1])
+                small_inputs["산음리"]["pwr_11"] = sa2_1.text_input("11:", key="sm_sa_p11", placeholder="11:")
+                small_inputs["산음리"]["temp_11"] = sa2_2.text_input("수온", key="sm_sa_t11", placeholder="수온")
+                small_inputs["산음리"]["ph_11"] = sa2_3.text_input("ph", key="sm_sa_ph11", placeholder="ph")
+                sa3_1, sa3_2, sa3_3 = st.columns([1.2, 1, 1])
+                small_inputs["산음리"]["pwr_12"] = sa3_1.text_input("12:", key="sm_sa_p12", placeholder="12:")
+                sa3_2.write(""); sa3_3.write("")
+                sa4_1, sa4_2, sa4_3 = st.columns([1.2, 1, 1])
+                small_inputs["산음리"]["pwr_13"] = sa4_1.text_input("13:", key="sm_sa_p13", placeholder="13:")
+                sa4_2.write(""); sa4_3.write("")
+                small_inputs["산음리"]["flow"] = st.text_input("유량 :", key="sm_sa_fl", placeholder="유량 :")
+                sar1, sar2, sar3 = st.columns([1.2, 1, 1])
+                sar1.markdown("<div style='padding-top:7px; font-weight:600;'>산음리 중계 :</div>", unsafe_allow_html=True)
+                small_inputs["산음리"]["relay_7"] = sar2.text_input("7번:", key="sm_sa_r7", placeholder="7번:")
+                small_inputs["산음리"]["relay_8"] = sar3.text_input("8번:", key="sm_sa_r8", placeholder="8번:")
+
+            # (보룡리)
+            with st.container(border=True):
+                st.markdown("**(보룡리)**")
+                br1, br2, br3 = st.columns([1.2, 1, 1])
+                small_inputs["보룡리"]["pwr_7"] = br1.text_input("전력 7번 :", key="sm_br_p7", placeholder="전력 7번 :")
+                small_inputs["보룡리"]["temp_7"] = br2.text_input("수온", key="sm_br_t7", placeholder="수온")
+                small_inputs["보룡리"]["ph_7"] = br3.text_input("ph", key="sm_br_ph7", placeholder="ph")
+                br_f1, br_f2, br_f3 = st.columns([1.2, 1, 1])
+                small_inputs["보룡리"]["flow"] = br_f1.text_input("유량 :", key="sm_br_fl", placeholder="유량 :")
+                small_inputs["보룡리"]["temp_f"] = br_f2.text_input("수온", key="sm_br_tf", placeholder="수온")
+                small_inputs["보룡리"]["ph_f"] = br_f3.text_input("ph", key="sm_br_phf", placeholder="ph")
+
+        with col_right_board:
+            st.markdown("<div style='border:1px solid #000; text-align:center; font-weight:800; padding:4px; background:#F8FAFC;'>개 인 하 수</div>", unsafe_allow_html=True)
+
+            # (섬이마을)
+            with st.container(border=True):
+                st.markdown("**(섬이마을)**")
+                se1, se2, se3 = st.columns([1.2, 1, 1])
+                priv_inputs["섬이마을"]["pwr_10"] = se1.text_input("전력 10:", key="pr_se_p10", placeholder="전력 10:")
+                priv_inputs["섬이마을"]["temp_10"] = se2.text_input("수온", key="pr_se_t10", placeholder="수온")
+                priv_inputs["섬이마을"]["ph_10"] = se3.text_input("ph", key="pr_se_ph10", placeholder="ph")
+                se2_1, se2_2, se2_3 = st.columns([1.2, 1, 1])
+                priv_inputs["섬이마을"]["pwr_11"] = se2_1.text_input("11:", key="pr_se_p11", placeholder="11:")
+                priv_inputs["섬이마을"]["temp_11"] = se2_2.text_input("수온", key="pr_se_t11", placeholder="수온")
+                priv_inputs["섬이마을"]["ph_11"] = se2_3.text_input("ph", key="pr_se_ph11", placeholder="ph")
+                priv_inputs["섬이마을"]["pwr_12"] = st.text_input("12:", key="pr_se_p12", placeholder="12:")
+                priv_inputs["섬이마을"]["pwr_13"] = st.text_input("13:", key="pr_se_p13", placeholder="13:")
+                priv_inputs["섬이마을"]["flow"] = st.text_input("유량 :", key="pr_se_fl", placeholder="유량 :")
+
+            # (음지)
+            with st.container(border=True):
+                st.markdown("**(음지)**")
+                um1, um2, um3 = st.columns([1.2, 1, 1])
+                priv_inputs["음지"]["pwr"] = um1.text_input("전력 :", key="pr_um_p", placeholder="전력 :")
+                priv_inputs["음지"]["temp_1"] = um2.text_input("수온", key="pr_um_t1", placeholder="수온")
+                priv_inputs["음지"]["ph_1"] = um3.text_input("ph", key="pr_um_ph1", placeholder="ph")
+                um2_1, um2_2, um2_3 = st.columns([1.2, 1, 1])
+                um2_1.write("")
+                priv_inputs["음지"]["temp_2"] = um2_2.text_input("수온", key="pr_um_t2", placeholder="수온")
+                priv_inputs["음지"]["ph_2"] = um2_3.text_input("ph", key="pr_um_ph2", placeholder="ph")
+
+            # (양지)
+            with st.container(border=True):
+                st.markdown("**(양지)**")
+                ya1, ya2, ya3 = st.columns([1.2, 1, 1])
+                priv_inputs["양지"]["pwr"] = ya1.text_input("전력 :", key="pr_ya_p", placeholder="전력 :")
+                priv_inputs["양지"]["temp_1"] = ya2.text_input("수온", key="pr_ya_t1", placeholder="수온")
+                priv_inputs["양지"]["ph_1"] = ya3.text_input("ph", key="pr_ya_ph1", placeholder="ph")
+                ya2_1, ya2_2, ya2_3 = st.columns([1.2, 1, 1])
+                ya2_1.write("")
+                priv_inputs["양지"]["temp_2"] = ya2_2.text_input("수온", key="pr_ya_t2", placeholder="수온")
+                priv_inputs["양지"]["ph_2"] = ya2_3.text_input("ph", key="pr_ya_ph2", placeholder="ph")
+
+            # (돌고개)
+            with st.container(border=True):
+                st.markdown("**(돌고개)**")
+                do1, do2, do3 = st.columns([1.2, 1, 1])
+                priv_inputs["돌고개"]["pwr_3"] = do1.text_input("전력 3 :", key="pr_do_p3", placeholder="전력 3 :")
+                priv_inputs["돌고개"]["temp_3"] = do2.text_input("수온", key="pr_do_t3", placeholder="수온")
+                priv_inputs["돌고개"]["ph_3"] = do3.text_input("ph", key="pr_do_ph3", placeholder="ph")
+                do2_1, do2_2, do2_3 = st.columns([1.2, 1, 1])
+                do2_1.write(""); do2_2.write(""); do2_3.write("")
+                do3_1, do3_2, do3_3 = st.columns([1.2, 1, 1])
+                priv_inputs["돌고개"]["pwr_5"] = do3_1.text_input("5 :", key="pr_do_p5", placeholder="5 :")
+                priv_inputs["돌고개"]["temp_5"] = do3_2.text_input("수온", key="pr_do_t5", placeholder="수온")
+                priv_inputs["돌고개"]["ph_5"] = do3_3.text_input("ph", key="pr_do_ph5", placeholder="ph")
+
+            # (인이피)
+            with st.container(border=True):
+                st.markdown("**(인이피)**")
+                in1, in2, in3 = st.columns([1.2, 1, 1])
+                priv_inputs["인이피"]["pwr"] = in1.text_input("전력 :", key="pr_in_p", placeholder="전력 :")
+                priv_inputs["인이피"]["temp_1"] = in2.text_input("수온", key="pr_in_t1", placeholder="수온")
+                priv_inputs["인이피"]["ph_1"] = in3.text_input("ph", key="pr_in_ph1", placeholder="ph")
+                in2_1, in2_2, in2_3 = st.columns([1.2, 1, 1])
+                in2_1.write("")
+                priv_inputs["인이피"]["temp_2"] = in2_2.text_input("수온", key="pr_in_t2", placeholder="수온")
+                priv_inputs["인이피"]["ph_2"] = in2_3.text_input("ph", key="pr_in_ph2", placeholder="ph")
+
+            # (복지회관)
+            with st.container(border=True):
+                st.markdown("**(복지회관)**")
+                wk1, wk2, wk3 = st.columns([1.2, 1, 1])
+                priv_inputs["복지회관"]["pwr"] = wk1.text_input("전력 :", key="pr_wk_p", placeholder="전력 :")
+                priv_inputs["복지회관"]["temp_1"] = wk2.text_input("수온", key="pr_wk_t1", placeholder="수온")
+                priv_inputs["복지회관"]["ph_1"] = wk3.text_input("ph", key="pr_wk_ph1", placeholder="ph")
+                wk2_1, wk2_2, wk2_3 = st.columns([1.2, 1, 1])
+                wk2_1.write("")
+                priv_inputs["복지회관"]["temp_2"] = wk2_2.text_input("수온", key="pr_wk_t2", placeholder="수온")
+                priv_inputs["복지회관"]["ph_2"] = wk2_3.text_input("ph", key="pr_wk_ph2", placeholder="ph")
+
+            # 삼성리 중계
+            with st.container(border=True):
+                priv_inputs["삼성리 중계"]["note"] = st.text_input("삼성리 중계 :", key="pr_ss_note", placeholder="삼성리 중계 :")
+
+        st.markdown("<br>", unsafe_allow_html=True)
+        if st.button("💾 소규모 운영일지(2026).xlsx 자동 적체 저장", type="primary", use_container_width=True, key="btn_accum_small_board"):
+            ok_acc, acc_xl_bytes, upd_sh = _accumulate_into_small_log_excel(
+                SMALL_LOG_XLSX_PATH, yr_in, mo_in, day_in, small_inputs, priv_inputs
+            )
+            if ok_acc:
+                saved_copy_path = os.path.join(KHAS_RECORD_DIR, sanitize_filename(SMALL_LOG_XLSX_PATH))
+                with open(saved_copy_path, "wb") as f_cp:
+                    f_cp.write(acc_xl_bytes)
+
+                # 순회점검 마스터 DB에도 동시 적체
+                d_str_clean = f"{yr_in}-{int(mo_in or 11):02d}-{int(day_in) if str(day_in or '').strip().isdigit() else datetime.date.today().day:02d}"
+                new_rows_db = []
+                for fk, fvals in small_dict_tmp if False else small_inputs.items():
+                    pwr_n = [v for k, v in fvals.items() if k.startswith("pwr_") and str(v or "").strip()]
+                    if pwr_n:
+                        try:
+                            cur_kwh_v = float(str(pwr_n[-1]).replace(",", "").strip())
+                        except Exception:
+                            cur_kwh_v = 0.0
+                        new_rows_db.append({
+                            "점검ID": f"PT-{datetime.datetime.now(KST).strftime('%Y%m%d-%H%M%S')}-{fk[:2]}",
+                            "점검일": d_str_clean,
+                            "시설구분": "소규모",
+                            "시설명": fk,
+                            "공법_용량": PLANT_FULL_SPECS.get(fk, "소규모"),
+                            "점검자": st.session_state.get("user_name", "이현진"),
+                            "전력_전일지침_kWh": 0.0,
+                            "전력_금일지침_kWh": cur_kwh_v,
+                            "전력사용량_kWh": 0.0,
+                            "전력계량기_상태": "정상",
+                            "수위_유량계": "정상",
+                            "폭기_송풍기": "정상",
+                            "교반기_펌프": "정상",
+                            "주변환경_악취": "양호",
+                            "조치내용": f"검침판 입력 적체 ({yr_in}년 {mo_in}월 {day_in}일)",
+                            "특이사항": f"수온/pH/유량 기록 반영",
+                            "차기_조치계획": "정기 순회점검"
+                        })
+                if new_rows_db:
+                    df_db_comb = pd.concat([df_patrol, pd.DataFrame(new_rows_db)], ignore_index=True)
+                    df_db_comb.to_csv(PATROL_DB, index=False, encoding="utf-8-sig")
+
+                log_audit_event("소규모 검침판 운영일지 적체", st.session_state.get("user_name"), f"{yr_in}년 {mo_in}월 {day_in}일 | 반영시트: {upd_sh}")
+                st.success(f"✅ `{SMALL_LOG_XLSX_PATH}` 및 보관함(`{saved_copy_path}`)에 검침판 데이터가 자동 적체되었습니다! (반영 시트: {', '.join(upd_sh) if upd_sh else '검침판_적체'})")
+                st.download_button(
+                    f"📥 적체 완료된 '{SMALL_LOG_XLSX_PATH}' 즉시 다운로드",
+                    data=acc_xl_bytes,
+                    file_name=SMALL_LOG_XLSX_PATH,
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    type="primary",
+                    use_container_width=True
+                )
 
     with tab_p2:
         st.markdown("##### ✏️ 순회점검 & 전력검침 마스터 표 직접 수정")
@@ -7850,6 +8155,8 @@ elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검�
                 st.download_button(f"📥 '{sel_f}' 다운로드", f.read(), file_name=sel_f, type="primary", use_container_width=True)
         else:
             st.info("💡 보관함이 비어 있습니다. 3번 탭에서 일괄 저장을 실행해 주세요.")
+
+
 elif menu == "🗄️ 12. 통합 영구저장소(보관함·마스터DB) 열람 및 백업 센터":
     st.title("🗄️ 단월 스마트 관제 플랫폼 통합 영구저장소 & 백업 센터")
     st.info("💡 1~8번 메뉴의 모든 데이터는 독립 마스터 파일(CSV/JSON/XLSX)로 서버 디스크에 영구 저장되므로, 파이썬 코드를 수정하거나 재부팅해도 데이터가 그대로 유지됩니다.")
