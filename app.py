@@ -7943,7 +7943,14 @@ elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검�
         else:
             ws_log = wb_target[log_sh_name]
 
-        dt_label = f"{yr_v}년 {mo_v:02d}월 {str(day_v or '').strip()}일".strip()
+        yr_clean = str(yr_v or "").strip()
+        mo_raw = str(mo_v or "").strip()
+        try:
+            mo_clean = f"{int(float(mo_raw)):02d}" if mo_raw else "00"
+        except Exception:
+            mo_clean = mo_raw.zfill(2) if mo_raw.isdigit() else mo_raw
+        day_clean = str(day_v or "").strip()
+        dt_label = f"{yr_clean}년 {mo_clean}월 {day_clean}일".strip()
         for fk, fvals in small_dict.items():
             pwr_joined = " / ".join([f"{k}:{v}" for k, v in fvals.items() if k.startswith("pwr_") and str(v or "").strip()])
             temp_joined = " / ".join([str(v) for k, v in fvals.items() if k.startswith("temp_") and str(v or "").strip()])
@@ -8521,7 +8528,7 @@ elif menu == "🗄️ 12. 통합 영구저장소(보관함·마스터DB) 열람 
                         except Exception:
                             st.info("엑셀 파일을 다운로드하여 확인해 주세요.")
             else:
-                st.info(f"💡 `{target_dir_path}/` 폴더가 비어 있습니다.")
+                st.info(f"💡 `{targetdir_path}/` 폴더가 비어 있습니다.")
 
 
 
