@@ -954,14 +954,59 @@ def universal_main_plant_parser(file_list):
     return pd.DataFrame()
 
 def universal_small_plant_parser(file_list):
-    """소규모 24컬럼 공인양식 및 1. 소규모(2026).xlsx 월별 시트를 오차 없이 파싱 (7일 주기 일일유량 자동 역산 포함)"""
+    """소규모 24컬럼 공인양식, 1. 소규모(2026).xlsx, 1. 소규모 운영일지(2026).xlsx, 7. 소규모(2026년)_11월.xlsx 등 다양한 소규모 양식에서 유량·수질만 정밀 추출"""
     facility_aliases = {
-        "산음": ["산음", "산음리"], "삼가리": ["삼가리"], "진목": ["진목", "보룡리(진목)", "보룡리", "보룡"],
-        "몰운": ["몰운", "몰운리"], "단월마을": ["단월마을"], "당의": ["당의"]
+        "산음": ["산음", "산음리"],
+        "삼가리": ["삼가리"],
+        "진목": ["진목", "보룡리(진목)", "보룡리", "보룡"],
+        "몰운": ["몰운", "몰운리"],
+        "단월마을": ["단월마을"],
+        "당의": ["당의"]
     }
     accumulated_data = {fac: {} for fac in facility_aliases.keys()}
     if not file_list:
         return {fac: pd.DataFrame() for fac in facility_aliases.keys()}
+
+    def _match_fac_alias(raw_txt):
+        if raw_txt is None:
+            return None
+        cleaned = re.sub(r"\s+", "", str(raw_txt))
+        for std_f, als in facility_aliases.items():
+            for al in als:
+                if al.replace(" ", "") in cleaned:
+                    return std_f
+        return None
+
+    def _parse_dt_safe(val, anchor_yr=2026):
+        if val is None:
+            return None
+        if isinstance(val, (datetime.datetime, datetime.date, pd.Timestamp)):
+            y_v = val.year if (2015 <= val.year <= 2035) else anchor_yr
+            try:
+                return datetime.date(y_v, val.month, val.day)
+            except ValueError:
+                return None
+        if isinstance(val, (int, float)) and 40000 <= float(val) <= 55000:
+            dt_c = datetime.date(1899, 12, 30) + datetime.timedelta(days=int(float(val)))
+            y_v = dt_c.year if (2015 <= dt_c.year <= 2035) else anchor_yr
+            try:
+                return datetime.date(y_v, dt_c.month, dt_c.day)
+            except ValueError:
+                return None
+        s_v = str(val).strip()
+        m_full = re.search(r"(20[1-3]\d)[-/.년\s]+(\d{1,2})[-/.월\s]+(\d{1,2})", s_v)
+        if m_full:
+            try:
+                return datetime.date(int(m_full.group(1)), int(m_full.group(2)), int(m_full.group(3)))
+            except ValueError:
+                return None
+        m_md = re.search(r"(\d{1,2})[-/.월\s]+(\d{1,2})", s_v)
+        if m_md:
+            try:
+                return datetime.date(anchor_yr, int(m_md.group(1)), int(m_md.group(2)))
+            except ValueError:
+                return None
+        return None
 
     for f in file_list:
         try:
@@ -972,85 +1017,167 @@ def universal_small_plant_parser(file_list):
             weekly_points = {fac: [] for fac in facility_aliases.keys()}
 
             for sname in wb.sheetnames:
-                if "유역청" in sname:
+                s_clean = re.sub(r"\s+", "", sname)
+                if "유역청" in s_clean or s_clean == "sheet1":
                     continue
                 ws = wb[sname]
                 if ws.max_row < 2:
                     continue
-                sheet_fac = None
-                sname_clean = sname.replace(" ", "")
-                fname_clean = fname.replace(" ", "")
-                for std_fac, aliases in facility_aliases.items():
-                    for al in aliases:
-                        if al.replace(" ", "") in sname_clean or al.replace(" ", "") in fname_clean:
-                            sheet_fac = std_fac
-                            break
-                    if sheet_fac:
-                        break
+
+                sheet_fac = _match_fac_alias(sname) or _match_fac_alias(fname)
                 r1_val = str(ws.cell(1, 1).value or '')
                 r2_val = str(ws.cell(2, 1).value or '')
+                r4_val = str(ws.cell(4, 1).value or '')
                 is_24_col = ('유량및수질' in r1_val or '업로드양식' in r1_val or '날짜' in r2_val)
-                is_comp_log = ('종합운영일지' in r1_val or '1. 유량현황' in str(ws.cell(4, 1).value or ''))
+                is_comp_log = ('종합운영일지' in r1_val or '1. 유량현황' in r4_val)
 
+                # (A) 24컬럼 국가하수도 유량및수질관리 공인양식
                 if is_24_col and sheet_fac:
-                    for r in range(4, min(ws.max_row + 1, 1000)):
-                        c1_val = ws.cell(r, 1).value
-                        if c1_val is None:
+                    for r in range(4, min(ws.max_row + 1, 1200)):
+                        dt_val = _parse_dt_safe(ws.cell(r, 1).value, anchor_yr=file_year_anchor)
+                        if not dt_val:
                             continue
-                        dt_val = None
-                        if isinstance(c1_val, (datetime.datetime, datetime.date)):
-                            dt_val = datetime.date(c1_val.year, c1_val.month, c1_val.day)
-                        elif isinstance(c1_val, str):
-                            m = re.search(r'(20[1-3]\d)[-/.](\d{1,2})[-/.](\d{1,2})', c1_val)
-                            if m:
-                                dt_val = datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-                        if dt_val:
-                            d_str = dt_val.strftime('%Y-%m-%d')
-                            flow_in = pd.to_numeric(ws.cell(r, 2).value, errors='coerce')
-                            flow_out = pd.to_numeric(ws.cell(r, 6).value, errors='coerce')
-                            temp_val = pd.to_numeric(ws.cell(r, 7).value, errors='coerce')
-                            in_bod = pd.to_numeric(ws.cell(r, 9).value, errors='coerce')
-                            if pd.isna(flow_in) and pd.isna(flow_out) and pd.isna(in_bod):
+                        flow_in = pd.to_numeric(ws.cell(r, 2).value, errors='coerce')
+                        flow_out = pd.to_numeric(ws.cell(r, 6).value, errors='coerce')
+                        temp_val = pd.to_numeric(ws.cell(r, 7).value, errors='coerce')
+                        in_bod = pd.to_numeric(ws.cell(r, 9).value, errors='coerce')
+                        out_bod = pd.to_numeric(ws.cell(r, 17).value, errors='coerce')
+                        if pd.isna(flow_in) and pd.isna(flow_out) and pd.isna(in_bod) and pd.isna(out_bod):
+                            continue
+                        d_str = dt_val.strftime('%Y-%m-%d')
+                        rec = accumulated_data[sheet_fac].setdefault(d_str, {'날짜': d_str})
+                        if pd.notna(flow_in): rec['유입량'] = float(flow_in)
+                        if pd.notna(flow_out): rec['방류량'] = float(flow_out)
+                        if pd.notna(temp_val): rec['수온'] = float(temp_val)
+                        for col_idx, col_name in [(8, '유입pH'), (9, '유입BOD'), (10, '유입TOC'), (11, '유입SS'), (12, '유입TN'), (13, '유입TP'), (14, '유입대장균')]:
+                            v = pd.to_numeric(ws.cell(r, col_idx).value, errors='coerce')
+                            if pd.notna(v): rec[col_name] = float(v)
+                        for col_idx, col_name in [(16, '방류pH'), (17, '방류BOD'), (18, '방류TOC'), (19, '방류SS'), (20, '방류TN'), (21, '방류TP'), (22, '방류대장균')]:
+                            v = pd.to_numeric(ws.cell(r, col_idx).value, errors='coerce')
+                            if pd.notna(v): rec[col_name] = float(v)
+
+                # (B) '수질' 가로 다중시설 시트 (1. 소규모 운영일지(2026).xlsx 등)
+                elif s_clean == "수질":
+                    blocks = []
+                    for c in range(1, ws.max_column + 1):
+                        fm = _match_fac_alias(ws.cell(2, c).value)
+                        if fm:
+                            blocks.append((c, fm))
+                    for idx_b, (start_c, f_name) in enumerate(blocks):
+                        end_c = blocks[idx_b + 1][0] - 1 if idx_b + 1 < len(blocks) else ws.max_column
+                        in_start, out_start, wk_col, dy_col, fin_col, fout_col = None, None, None, None, None, None
+                        for cc in range(start_c + 1, end_c + 1):
+                            h5 = re.sub(r"\s+", "", str(ws.cell(5, cc).value or ""))
+                            if "유입수" in h5 and in_start is None:
+                                in_start = cc
+                            elif "방류수" in h5 and out_start is None:
+                                out_start = cc
+                            elif "주간유량" in h5:
+                                wk_col = cc
+                            elif "일일유량" in h5:
+                                dy_col = cc
+                            elif "유입유량" in h5:
+                                fin_col = cc
+                            elif "방류유량" in h5:
+                                fout_col = cc
+                        for r in range(7, ws.max_row + 1):
+                            dt_val = _parse_dt_safe(ws.cell(r, start_c).value, anchor_yr=file_year_anchor)
+                            if not dt_val:
                                 continue
-                            if d_str not in accumulated_data[sheet_fac]:
-                                accumulated_data[sheet_fac][d_str] = {'날짜': d_str}
-                            rec = accumulated_data[sheet_fac][d_str]
-                            if pd.notna(flow_in): rec['유입량'] = float(flow_in)
-                            if pd.notna(flow_out): rec['방류량'] = float(flow_out)
-                            if pd.notna(temp_val): rec['수온'] = float(temp_val)
-                            for col_idx, col_name in [(8, '유입pH'), (9, '유입BOD'), (10, '유입TOC'), (11, '유입SS'), (12, '유입TN'), (13, '유입TP'), (14, '유입대장균')]:
-                                v = pd.to_numeric(ws.cell(r, col_idx).value, errors='coerce')
-                                if pd.notna(v): rec[col_name] = float(v)
-                            for col_idx, col_name in [(16, '방류pH'), (17, '방류BOD'), (18, '방류TOC'), (19, '방류SS'), (20, '방류TN'), (21, '방류TP'), (22, '방류대장균')]:
-                                v = pd.to_numeric(ws.cell(r, col_idx).value, errors='coerce')
-                                if pd.notna(v): rec[col_name] = float(v)
-                elif not is_comp_log:
+                            d_str = dt_val.strftime('%Y-%m-%d')
+                            rec = accumulated_data[f_name].setdefault(d_str, {'날짜': d_str})
+                            if in_start is not None:
+                                for off, k_n in enumerate(['유입BOD', '유입TOC', '유입SS', '유입TN', '유입TP', '유입대장균']):
+                                    v = pd.to_numeric(ws.cell(r, in_start + off).value, errors='coerce')
+                                    if pd.notna(v): rec[k_n] = float(v)
+                            if out_start is not None:
+                                for off, k_n in enumerate(['방류BOD', '방류TOC', '방류SS', '방류TN', '방류TP', '방류대장균']):
+                                    v = pd.to_numeric(ws.cell(r, out_start + off).value, errors='coerce')
+                                    if pd.notna(v): rec[k_n] = float(v)
+                            if wk_col is not None:
+                                vw = pd.to_numeric(ws.cell(r, wk_col).value, errors='coerce')
+                                if pd.notna(vw): rec['주간유량'] = float(vw)
+                            if dy_col is not None:
+                                vd = pd.to_numeric(ws.cell(r, dy_col).value, errors='coerce')
+                                if pd.notna(vd):
+                                    fl_v = round(float(vd), 1)
+                                    rec['방류량'] = fl_v
+                                    rec.setdefault('유입량', fl_v)
+                            if fin_col is not None:
+                                vfi = pd.to_numeric(ws.cell(r, fin_col).value, errors='coerce')
+                                if pd.notna(vfi): rec['유입량'] = round(float(vfi), 1)
+                            if fout_col is not None:
+                                vfo = pd.to_numeric(ws.cell(r, fout_col).value, errors='coerce')
+                                if pd.notna(vfo): rec['방류량'] = round(float(vfo), 1)
+
+                # (C) 주간 '종합운영일지' 반복 블록 시트 (1. 소규모 운영일지(2026).xlsx의 시설별 시트)
+                elif is_comp_log or (sheet_fac and any("종합운영일지" in str(ws.cell(rr, 1).value or "") for rr in range(1, min(ws.max_row + 1, 80)))):
+                    cur_f = sheet_fac or _match_fac_alias(ws.cell(1, 1).value)
+                    if cur_f:
+                        r_scan = 1
+                        while r_scan <= ws.max_row:
+                            if "종합운영일지" in str(ws.cell(r_scan, 1).value or ""):
+                                blk_dt = None
+                                for dr in range(r_scan, min(r_scan + 6, ws.max_row + 1)):
+                                    for dc in range(1, min(6, ws.max_column + 1)):
+                                        cand_d = _parse_dt_safe(ws.cell(dr, dc).value, anchor_yr=file_year_anchor)
+                                        if cand_d:
+                                            blk_dt = cand_d
+                                            break
+                                    if blk_dt:
+                                        break
+                                if blk_dt:
+                                    d_str = blk_dt.strftime('%Y-%m-%d')
+                                    rec = accumulated_data[cur_f].setdefault(d_str, {'날짜': d_str})
+                                    for sr in range(r_scan + 1, min(r_scan + 25, ws.max_row + 1)):
+                                        s_lbl = re.sub(r"\s+", "", str(ws.cell(sr, 1).value or ""))
+                                        if "종합운영일지" in s_lbl:
+                                            break
+                                        if s_lbl in ["처리장", "방류량"] and sr > r_scan + 3:
+                                            v_wk = pd.to_numeric(ws.cell(sr, 4).value, errors='coerce')
+                                            v_dy = pd.to_numeric(ws.cell(sr, 5).value, errors='coerce')
+                                            if pd.notna(v_wk):
+                                                rec['주간유량'] = round(float(v_wk), 1)
+                                            if pd.notna(v_dy):
+                                                fl_v = round(float(v_dy), 1)
+                                                rec['방류량'] = fl_v
+                                                rec.setdefault('유입량', fl_v)
+                                                weekly_points[cur_f].append((blk_dt, fl_v, fl_v))
+                                        elif s_lbl == "유입량":
+                                            v_fi = pd.to_numeric(ws.cell(sr, 5).value, errors='coerce')
+                                            if pd.notna(v_fi):
+                                                rec['유입량'] = round(float(v_fi), 1)
+                                        elif s_lbl == "유입수":
+                                            for off, k_n in enumerate(['유입BOD', '유입TOC', '유입SS', '유입TN', '유입TP', '유입대장균']):
+                                                v = pd.to_numeric(ws.cell(sr, 2 + off).value, errors='coerce')
+                                                if pd.notna(v): rec[k_n] = float(v)
+                                        elif s_lbl == "방류수":
+                                            for off, k_n in enumerate(['방류BOD', '방류TOC', '방류SS', '방류TN', '방류TP', '방류대장균']):
+                                                v = pd.to_numeric(ws.cell(sr, 2 + off).value, errors='coerce')
+                                                if pd.notna(v): rec[k_n] = float(v)
+                            r_scan += 1
+
+                # (D) 기존 월별 시트/표 양식(1. 소규모(2026).xlsx, 7. 소규모(2026년)_11월 등)
+                else:
                     cur_tab_fac = sheet_fac
-                    for r in range(2, min(ws.max_row + 1, 100)):
+                    for r in range(1, min(ws.max_row + 1, 250)):
                         c0 = ws.cell(r, 1).value
                         c1 = ws.cell(r, 2).value
-                        if c0:
-                            c0_clean = str(c0).replace('\n', '').replace(' ', '')
-                            cur_tab_fac = None
-                            for std_fac, aliases in facility_aliases.items():
-                                for al in aliases:
-                                    if al.replace(" ", "") in c0_clean:
-                                        cur_tab_fac = std_fac
-                                        break
-                                if cur_tab_fac:
-                                    break
-                        if cur_tab_fac and isinstance(c1, (datetime.datetime, datetime.date)):
+                        if c0 is not None:
+                            matched_c0 = _match_fac_alias(c0)
+                            if matched_c0:
+                                cur_tab_fac = matched_c0
+                        dt_cand = _parse_dt_safe(c1, anchor_yr=file_year_anchor) or _parse_dt_safe(c0, anchor_yr=file_year_anchor)
+                        if cur_tab_fac and dt_cand:
                             v_wk = pd.to_numeric(ws.cell(r, 15).value, errors='coerce')
                             v_dy = pd.to_numeric(ws.cell(r, 16).value, errors='coerce')
                             v_ibod = pd.to_numeric(ws.cell(r, 3).value, errors='coerce')
                             v_itoc = pd.to_numeric(ws.cell(r, 4).value, errors='coerce')
-                            if pd.isna(v_wk) and pd.isna(v_dy) and pd.isna(v_ibod) and pd.isna(v_itoc):
+                            v_obod = pd.to_numeric(ws.cell(r, 9).value, errors='coerce')
+                            if all(pd.isna(x) for x in [v_wk, v_dy, v_ibod, v_itoc, v_obod]):
                                 continue
-                            dt_val = datetime.date(file_year_anchor, c1.month, c1.day)
-                            d_str = dt_val.strftime('%Y-%m-%d')
-                            if d_str not in accumulated_data[cur_tab_fac]:
-                                accumulated_data[cur_tab_fac][d_str] = {'날짜': d_str}
-                            rec = accumulated_data[cur_tab_fac][d_str]
+                            d_str = dt_cand.strftime('%Y-%m-%d')
+                            rec = accumulated_data[cur_tab_fac].setdefault(d_str, {'날짜': d_str})
                             for col_idx, col_name in [(3, '유입BOD'), (4, '유입TOC'), (5, '유입SS'), (6, '유입TN'), (7, '유입TP'), (8, '유입대장균')]:
                                 v = pd.to_numeric(ws.cell(r, col_idx).value, errors='coerce')
                                 if pd.notna(v): rec[col_name] = float(v)
@@ -1061,9 +1188,9 @@ def universal_small_plant_parser(file_list):
                                 rec['주간유량'] = float(v_wk)
                             if pd.notna(v_dy):
                                 fl_v = round(float(v_dy), 1)
-                                rec['유입량'] = 0.0 if (cur_tab_fac == "삼가리" and dt_val >= datetime.date(file_year_anchor, 3, 5)) else fl_v
+                                rec['유입량'] = 0.0 if (cur_tab_fac == "삼가리" and dt_cand >= datetime.date(file_year_anchor, 3, 5)) else fl_v
                                 rec['방류량'] = fl_v
-                                weekly_points[cur_tab_fac].append((dt_val, rec['유입량'], rec['방류량']))
+                                weekly_points[cur_tab_fac].append((dt_cand, rec['유입량'], rec['방류량']))
 
             for fac_k, pts in weekly_points.items():
                 if pts:
@@ -1076,8 +1203,8 @@ def universal_small_plant_parser(file_list):
                             ds = cur_d.strftime('%Y-%m-%d')
                             if ds not in accumulated_data[fac_k]:
                                 accumulated_data[fac_k][ds] = {'날짜': ds}
-                            accumulated_data[fac_k][ds]['유입량'] = f_in_v
-                            accumulated_data[fac_k][ds]['방류량'] = f_out_v
+                            accumulated_data[fac_k][ds].setdefault('유입량', f_in_v)
+                            accumulated_data[fac_k][ds].setdefault('방류량', f_out_v)
                             cur_d += datetime.timedelta(days=1)
                         prev_d = m_dt
             wb.close()
@@ -1091,7 +1218,6 @@ def universal_small_plant_parser(file_list):
         else:
             result_dfs[fac] = pd.DataFrame()
     return result_dfs
-
 def parse_private_plant_multi_files(file_list):
     priv_aliases = {
         "석산리": ["13.석산리", "석산리(섬이)", "석산리"],
