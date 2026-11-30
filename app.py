@@ -7368,42 +7368,141 @@ elif menu == "🔧 9. 설비 고장이력 · 예방정비(PM) · 예비품(자�
 
         if not ed_fail_v2.empty:
             st.divider()
-            st.markdown("##### 📑 [1-Click 자동 편철] 고장 설비 긴급 복구 품의서 미리보기")
+            st.markdown("##### 📑 [1-Click 자동 편철] 현장보고서 (직접 수정 · 결재선 기안자/시설장/팀장 · 협조자 환경지원팀장)")
             f_opts = [f"{r['고장ID']} | {r['시설명']} · {r['설비명']}" for _, r in ed_fail_v2.iterrows()]
-            sel_fid = st.selectbox("출력할 고장 건 선택", f_opts, key="m9_sel_fid_doc")
+            sel_fid = st.selectbox("참조할 고장 건 선택", f_opts, key="m9_sel_fid_doc")
             target_f_row = ed_fail_v2[ed_fail_v2["고장ID"] == sel_fid.split(" | ")[0]].iloc[0]
             cost_num = int(pd.to_numeric(target_f_row.get("수리비용_원", 0), errors="coerce") or 0)
 
+            with st.expander("✍️ 현장보고서 결재선 및 본문 직접 수정 (클릭하여 열기/닫기)", expanded=True):
+                c_ap1, c_ap2, c_ap3, c_ap4 = st.columns(4)
+                with c_ap1:
+                    rep_drafter = st.text_input("기안자", value="이현진", key="rep_drafter")
+                    rep_draft_date = st.text_input("전결/기안일", value="11/28", key="rep_draft_date")
+                with c_ap2:
+                    rep_facility_head = st.text_input("시설장", value="주영규", key="rep_facility_head")
+                with c_ap3:
+                    rep_team_leader = st.text_input("팀장", value="이대영", key="rep_team_leader")
+                with c_ap4:
+                    rep_coop = st.text_input("협조자", value="환경지원팀장 박훈", key="rep_coop")
+
+                c_dt1, c_dt2 = st.columns([2, 1])
+                with c_dt1:
+                    rep_doc_date = st.text_input("보고 날짜", value="2026. 11. 24. (화요일)", key="rep_doc_date")
+                with c_dt2:
+                    rep_weather = st.text_input("날씨", value="맑음", key="rep_weather")
+
+                rep_doc_title = st.text_input("보고서 제목", value="현장보고서(단월 증설 관제설비 추가설치 건의)", key="rep_doc_title")
+                rep_plant_name = st.text_input("대상 시설명", value=str(target_f_row.get("시설명", "단월공공하수처리시설")), key="rep_plant_name")
+                rep_agenda = st.text_input(
+                    "안건명",
+                    value=f"{target_f_row.get('설비명', '')} 긴급 복구 및 관제·보안 설비 보완 건의 ({target_f_row.get('고장유형', '')})",
+                    key="rep_agenda"
+                )
+                rep_overview = st.text_area(
+                    "시설개요",
+                    value=f"○ 시설명 : {rep_plant_name}\n○ 공 법 : KNR+IPR 공법\n○ 준공일 : 2010년 11월",
+                    height=80,
+                    key="rep_overview"
+                )
+                rep_content = st.text_area(
+                    "보고내용 (6하원칙)",
+                    value=(
+                        f"○ {rep_plant_name} {target_f_row.get('설비명', '')} 이상({target_f_row.get('고장유형', '')}) 발생에 따라 신속한 현장 조치 및 공정 감시·관제 체계를 보완하고자 함.\n"
+                        f"○ 정지시간 {target_f_row.get('정지시간_h', '0')}시간, 조치상태 [{target_f_row.get('조치상태', '')}] 기준으로 현장 점검 및 복구 작업을 추진함.\n"
+                        "○ 주요 설비 및 관제 모니터링을 연계하여 방류 수질 사고 예방 및 운영 안정성을 확보하고자 함."
+                    ),
+                    height=130,
+                    key="rep_content"
+                )
+                rep_issues = st.text_area(
+                    "문제점",
+                    value=(
+                        f"○ 대상설비({target_f_row.get('설비명', '')})에서 [{target_f_row.get('고장유형', '')}] 현상이 발생하여 일시 정지 및 현장 대응이 필요함.\n"
+                        "○ 현장 이상 징후 발생 시 실시간 원격 감시 및 경보 연계가 미흡할 경우 초동 대처 지연 우려가 있음."
+                    ),
+                    height=110,
+                    key="rep_issues"
+                )
+                rep_plans = st.text_area(
+                    "대책 및 조치계획",
+                    value=(
+                        f"○ 현장 조치내용: {target_f_row.get('조치내용', '')} (소요비용: 금 {cost_num:,}원)\n"
+                        f"○ 재발방지대책: {target_f_row.get('재발방지대책', '')}\n"
+                        "○ 정기 예방점검(PM) 주기 단축 및 핵심 예비품 안전재고 확보를 통해 재발을 방지함."
+                    ),
+                    height=120,
+                    key="rep_plans"
+                )
+                rep_refs = st.text_input("참조", value="○ 사진 대지 1부. 끝.", key="rep_refs")
+
+            def _to_rep_lines(txt):
+                return "".join([
+                    f"<div style='margin:3px 0; text-indent:-14px; padding-left:14px;'>{html.escape(l.strip())}</div>"
+                    for l in str(txt).splitlines() if l.strip()
+                ])
+
             doc_draft_html = f"""
-            <div style="background:#FFFFFF; border:1.5px solid #000; padding:22px; max-width:760px; margin:0 auto; font-family:'Malgun Gothic', sans-serif; color:#000;">
-                <h3 style="text-align:center; text-decoration:underline; margin-bottom:14px;">설 비 긴 급 복 구 품 의 서</h3>
-                <table style="width:100%; border-collapse:collapse; margin-bottom:14px; font-size:12px;">
+            <div style="background:#FFFFFF; border:2px solid #000; padding:0; max-width:760px; margin:0 auto; font-family:'Malgun Gothic', sans-serif; color:#000;">
+                <table style="width:100%; border-collapse:collapse; border-bottom:2px solid #000;">
                     <tr>
-                        <td style="border:1px solid #000; padding:6px; background:#f2f2f2; width:18%; font-weight:bold;">문서번호</td>
-                        <td style="border:1px solid #000; padding:6px;">DW-MNT-{html.escape(str(target_f_row.get('고장ID','')))}</td>
-                        <td style="border:1px solid #000; padding:6px; background:#f2f2f2; width:18%; font-weight:bold;">발생일자</td>
-                        <td style="border:1px solid #000; padding:6px;">{html.escape(str(target_f_row.get('발생일','')))}</td>
+                        <td rowspan="2" style="width:52%; border:1px solid #000; text-align:center; vertical-align:middle; font-size:19px; font-weight:900; padding:12px 6px;">
+                            {html.escape(rep_doc_title)}<br>
+                            <span style="font-size:11px; font-weight:bold;">(시설명 : {html.escape(rep_plant_name)})</span>
+                        </td>
+                        <td rowspan="2" style="width:6%; border:1px solid #000; text-align:center; vertical-align:middle; background:#f8fafc; font-weight:bold; font-size:12px;">결<br><br>재</td>
+                        <td style="width:14%; border:1px solid #000; text-align:center; background:#f8fafc; font-weight:bold; font-size:12px; height:26px;">기안자</td>
+                        <td style="width:14%; border:1px solid #000; text-align:center; background:#f8fafc; font-weight:bold; font-size:12px; height:26px;">시설장</td>
+                        <td style="width:14%; border:1px solid #000; text-align:center; background:#f8fafc; font-weight:bold; font-size:12px; height:26px;">팀장</td>
                     </tr>
                     <tr>
-                        <td style="border:1px solid #000; padding:6px; background:#f2f2f2; font-weight:bold;">관리부서</td>
-                        <td style="border:1px solid #000; padding:6px;">양평공사 환경2팀</td>
-                        <td style="border:1px solid #000; padding:6px; background:#f2f2f2; font-weight:bold;">대상시설</td>
-                        <td style="border:1px solid #000; padding:6px;">{html.escape(str(target_f_row.get('시설명','')))}</td>
+                        <td style="border:1px solid #000; text-align:center; vertical-align:middle; height:55px; font-size:13px; font-weight:bold;">
+                            <div style="font-size:10px; color:#475569; font-weight:normal;">{html.escape(rep_draft_date)}</div>
+                            {html.escape(rep_drafter)}
+                        </td>
+                        <td style="border:1px solid #000; text-align:center; vertical-align:middle; height:55px; font-size:13px; font-weight:bold;">{html.escape(rep_facility_head)}</td>
+                        <td style="border:1px solid #000; text-align:center; vertical-align:middle; height:55px; font-size:13px; font-weight:bold;">{html.escape(rep_team_leader)}</td>
+                    </tr>
+                    <tr>
+                        <td colspan="2" style="border:1px solid #000; padding:6px; text-align:center; font-weight:bold; font-size:12px; background:#f8fafc;">협조자</td>
+                        <td colspan="3" style="border:1px solid #000; text-align:left; padding:6px 12px; font-size:12px;">{html.escape(rep_coop)}</td>
+                    </tr>
+                    <tr>
+                        <td colspan="2" style="border:1px solid #000; padding:6px; text-align:center; font-weight:bold; font-size:12px; background:#f8fafc;">날 &nbsp; 짜</td>
+                        <td colspan="3" style="border:1px solid #000; text-align:left; padding:6px 12px; font-size:12px;">
+                            {html.escape(rep_doc_date)} &nbsp;&nbsp;&nbsp;&nbsp; <b>날씨</b>: {html.escape(rep_weather)}
+                        </td>
                     </tr>
                 </table>
-                <div style="font-size:13px; line-height:1.7;">
-                    <b>1. 고장 및 복구 개요</b><br>
-                    &nbsp;&nbsp;• 대상설비: {html.escape(str(target_f_row.get('설비명','')))}<br>
-                    &nbsp;&nbsp;• 고장유형: {html.escape(str(target_f_row.get('고장유형','')))}<br>
-                    &nbsp;&nbsp;• 정지시간: {html.escape(str(target_f_row.get('정지시간_h','0')))} 시간 | 상태: {html.escape(str(target_f_row.get('조치상태','')))}<br><br>
-                    <b>2. 조치 결과 및 재발방지대책</b><br>
-                    &nbsp;&nbsp;• 조치내용: {html.escape(str(target_f_row.get('조치내용','')))}<br>
-                    &nbsp;&nbsp;• 소요비용: 금 {cost_num:,} 원<br>
-                    &nbsp;&nbsp;• 재발방지: {html.escape(str(target_f_row.get('재발방지대책','')))}
-                </div>
+                <table style="width:100%; border-collapse:collapse;">
+                    <tr>
+                        <th style="border:1px solid #000; background:#f1f5f9; font-size:13px; font-weight:900; text-align:center; vertical-align:middle; width:18%; padding:8px 4px;">안 건 명</th>
+                        <td style="border:1px solid #000; font-size:12px; font-weight:bold; padding:8px 10px;">{html.escape(rep_agenda)}</td>
+                    </tr>
+                    <tr>
+                        <th style="border:1px solid #000; background:#f1f5f9; font-size:13px; font-weight:900; text-align:center; vertical-align:middle; padding:8px 4px;">시설개요</th>
+                        <td style="border:1px solid #000; font-size:11.5px; line-height:1.6; padding:8px 10px;">{_to_rep_lines(rep_overview)}</td>
+                    </tr>
+                    <tr>
+                        <th style="border:1px solid #000; background:#f1f5f9; font-size:13px; font-weight:900; text-align:center; vertical-align:middle; padding:8px 4px;">보고내용<br>(6하원칙)</th>
+                        <td style="border:1px solid #000; font-size:11.5px; line-height:1.6; padding:8px 10px;">{_to_rep_lines(rep_content)}</td>
+                    </tr>
+                    <tr>
+                        <th style="border:1px solid #000; background:#f1f5f9; font-size:13px; font-weight:900; text-align:center; vertical-align:middle; padding:8px 4px;">문 제 점</th>
+                        <td style="border:1px solid #000; font-size:11.5px; line-height:1.6; padding:8px 10px;">{_to_rep_lines(rep_issues)}</td>
+                    </tr>
+                    <tr>
+                        <th style="border:1px solid #000; background:#f1f5f9; font-size:13px; font-weight:900; text-align:center; vertical-align:middle; padding:8px 4px;">대책 및<br>조치계획</th>
+                        <td style="border:1px solid #000; font-size:11.5px; line-height:1.6; padding:8px 10px;">{_to_rep_lines(rep_plans)}</td>
+                    </tr>
+                    <tr>
+                        <th style="border:1px solid #000; background:#f1f5f9; font-size:13px; font-weight:900; text-align:center; vertical-align:middle; padding:8px 4px;">참 &nbsp; 조</th>
+                        <td style="border:1px solid #000; font-size:11.5px; padding:8px 10px;">{_to_rep_lines(rep_refs)}</td>
+                    </tr>
+                </table>
             </div>
             """
-            st.components.v1.html(doc_draft_html, height=370, scrolling=True)
+            st.components.v1.html(doc_draft_html, height=620, scrolling=True)
 
     with tab_m9_2:
         st.subheader("🔮 ISO 10816 기준 AI 설비 건전도 평가 & 잔여수명(RUL) 시뮬레이터")
@@ -8056,12 +8155,8 @@ elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검�
                 r2c2.write("")
                 r3c1, r3c2, r3c3 = st.columns([1.2, 1, 1])
                 small_inputs["삼가리"]["pwr_12"] = r3c1.text_input("12:", key="sm_sam_p12", placeholder="12:")
-                small_inputs["삼가리"]["temp_12"] = r3c2.text_input("수온", key="sm_sam_t12", placeholder="수온")
-                small_inputs["삼가리"]["ph_12"] = r3c3.text_input("ph", key="sm_sam_ph12", placeholder="ph")
                 r4c1, r4c2, r4c3 = st.columns([1.2, 1, 1])
                 small_inputs["삼가리"]["pwr_13"] = r4c1.text_input("13:", key="sm_sam_p13", placeholder="13:")
-                small_inputs["삼가리"]["temp_13"] = r4c2.text_input("수온", key="sm_sam_t13", placeholder="수온")
-                small_inputs["삼가리"]["ph_13"] = r4c3.text_input("ph", key="sm_sam_ph13", placeholder="ph")
                 r5c1, r5c2 = st.columns([1, 1])
                 small_inputs["삼가리"]["flow_in"] = r5c1.text_input("유입 :", key="sm_sam_fi", placeholder="유입 :")
                 small_inputs["삼가리"]["flow_out"] = r5c2.text_input("방류 :", key="sm_sam_fo", placeholder="방류 :")
@@ -8078,12 +8173,8 @@ elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검�
                 m1c2.write("")
                 m2c1, m2c2, m2c3 = st.columns([1.2, 1, 1])
                 small_inputs["몰운"]["pwr_4"] = m2c1.text_input("4 :", key="sm_mol_p4", placeholder="4 :")
-                small_inputs["몰운"]["temp_4"] = m2c2.text_input("수온", key="sm_mol_t4", placeholder="수온")
-                small_inputs["몰운"]["ph_4"] = m2c3.text_input("ph", key="sm_mol_ph4", placeholder="ph")
                 m3c1, m3c2, m3c3 = st.columns([1.2, 1, 1])
                 m3c1.write("")
-                small_inputs["몰운"]["temp_sub"] = m3c2.text_input("수온", key="sm_mol_ts", placeholder="수온")
-                small_inputs["몰운"]["ph_sub"] = m3c3.text_input("ph", key="sm_mol_phs", placeholder="ph")
                 small_inputs["몰운"]["flow"] = st.text_input("유량 :", key="sm_mol_fl", placeholder="유량 :")
 
             # (단월마을)
@@ -8091,12 +8182,8 @@ elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검�
                 st.markdown("**(단월마을)**")
                 dw1, dw2, dw3 = st.columns([1.2, 1, 1])
                 small_inputs["단월마을"]["pwr_10"] = dw1.text_input("전력 10:", key="sm_dw_p10", placeholder="전력 10:")
-                small_inputs["단월마을"]["temp_10"] = dw2.text_input("수온", key="sm_dw_t10", placeholder="수온")
-                small_inputs["단월마을"]["ph_10"] = dw3.text_input("ph", key="sm_dw_ph10", placeholder="ph")
                 dw2_1, dw2_2, dw2_3 = st.columns([1.2, 1, 1])
                 small_inputs["단월마을"]["pwr_11"] = dw2_1.text_input("11:", key="sm_dw_p11", placeholder="11:")
-                small_inputs["단월마을"]["temp_11"] = dw2_2.text_input("수온", key="sm_dw_t11", placeholder="수온")
-                small_inputs["단월마을"]["ph_11"] = dw2_3.text_input("ph", key="sm_dw_ph11", placeholder="ph")
                 dw3_1, dw3_2, dw3_3 = st.columns([1.2, 1, 1])
                 small_inputs["단월마을"]["pwr_12"] = dw3_1.text_input("12:", key="sm_dw_p12", placeholder="12:")
                 dw3_2.write(""); dw3_3.write("")
@@ -8113,12 +8200,8 @@ elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검�
                 dg1_2.write("")
                 dg2_1, dg2_2, dg2_3 = st.columns([1.2, 1, 1])
                 small_inputs["당의마을"]["pwr_11"] = dg2_1.text_input("11:", key="sm_dg_p11", placeholder="11:")
-                small_inputs["당의마을"]["temp_11"] = dg2_2.text_input("수온", key="sm_dg_t11", placeholder="수온")
-                small_inputs["당의마을"]["ph_11"] = dg2_3.text_input("ph", key="sm_dg_ph11", placeholder="ph")
                 dg3_1, dg3_2, dg3_3 = st.columns([1.2, 1, 1])
                 small_inputs["당의마을"]["pwr_12"] = dg3_1.text_input("12:", key="sm_dg_p12", placeholder="12:")
-                small_inputs["당의마을"]["temp_12"] = dg3_2.text_input("수온", key="sm_dg_t12", placeholder="수온")
-                small_inputs["당의마을"]["ph_12"] = dg3_3.text_input("ph", key="sm_dg_ph12", placeholder="ph")
                 dg4_1, dg4_2, dg4_3 = st.columns([1.2, 1, 1])
                 small_inputs["당의마을"]["pwr_13"] = dg4_1.text_input("13:", key="sm_dg_p13", placeholder="13:")
                 dg4_2.write(""); dg4_3.write("")
@@ -8132,8 +8215,6 @@ elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검�
                 sa1_2.write("")
                 sa2_1, sa2_2, sa2_3 = st.columns([1.2, 1, 1])
                 small_inputs["산음리"]["pwr_11"] = sa2_1.text_input("11:", key="sm_sa_p11", placeholder="11:")
-                small_inputs["산음리"]["temp_11"] = sa2_2.text_input("수온", key="sm_sa_t11", placeholder="수온")
-                small_inputs["산음리"]["ph_11"] = sa2_3.text_input("ph", key="sm_sa_ph11", placeholder="ph")
                 sa3_1, sa3_2, sa3_3 = st.columns([1.2, 1, 1])
                 small_inputs["산음리"]["pwr_12"] = sa3_1.text_input("12:", key="sm_sa_p12", placeholder="12:")
                 sa3_2.write(""); sa3_3.write("")
@@ -8151,12 +8232,8 @@ elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검�
                 st.markdown("**(보룡리)**")
                 br1, br2, br3 = st.columns([1.2, 1, 1])
                 small_inputs["보룡리"]["pwr_7"] = br1.text_input("전력 7번 :", key="sm_br_p7", placeholder="전력 7번 :")
-                small_inputs["보룡리"]["temp_7"] = br2.text_input("수온", key="sm_br_t7", placeholder="수온")
-                small_inputs["보룡리"]["ph_7"] = br3.text_input("ph", key="sm_br_ph7", placeholder="ph")
                 br_f1, br_f2, br_f3 = st.columns([1.2, 1, 1])
                 small_inputs["보룡리"]["flow"] = br_f1.text_input("유량 :", key="sm_br_fl", placeholder="유량 :")
-                small_inputs["보룡리"]["temp_f"] = br_f2.text_input("수온", key="sm_br_tf", placeholder="수온")
-                small_inputs["보룡리"]["ph_f"] = br_f3.text_input("ph", key="sm_br_phf", placeholder="ph")
 
         with col_right_board:
             st.markdown("<div style='border:1px solid #000; text-align:center; font-weight:800; padding:4px; background:#F8FAFC;'>개 인 하 수</div>", unsafe_allow_html=True)
@@ -8166,12 +8243,8 @@ elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검�
                 st.markdown("**(섬이마을)**")
                 se1, se2, se3 = st.columns([1.2, 1, 1])
                 priv_inputs["섬이마을"]["pwr_10"] = se1.text_input("전력 10:", key="pr_se_p10", placeholder="전력 10:")
-                priv_inputs["섬이마을"]["temp_10"] = se2.text_input("수온", key="pr_se_t10", placeholder="수온")
-                priv_inputs["섬이마을"]["ph_10"] = se3.text_input("ph", key="pr_se_ph10", placeholder="ph")
                 se2_1, se2_2, se2_3 = st.columns([1.2, 1, 1])
                 priv_inputs["섬이마을"]["pwr_11"] = se2_1.text_input("11:", key="pr_se_p11", placeholder="11:")
-                priv_inputs["섬이마을"]["temp_11"] = se2_2.text_input("수온", key="pr_se_t11", placeholder="수온")
-                priv_inputs["섬이마을"]["ph_11"] = se2_3.text_input("ph", key="pr_se_ph11", placeholder="ph")
                 priv_inputs["섬이마을"]["pwr_12"] = st.text_input("12:", key="pr_se_p12", placeholder="12:")
                 priv_inputs["섬이마을"]["pwr_13"] = st.text_input("13:", key="pr_se_p13", placeholder="13:")
                 priv_inputs["섬이마을"]["flow"] = st.text_input("유량 :", key="pr_se_fl", placeholder="유량 :")
@@ -8181,62 +8254,42 @@ elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검�
                 st.markdown("**(음지)**")
                 um1, um2, um3 = st.columns([1.2, 1, 1])
                 priv_inputs["음지"]["pwr"] = um1.text_input("전력 :", key="pr_um_p", placeholder="전력 :")
-                priv_inputs["음지"]["temp_1"] = um2.text_input("수온", key="pr_um_t1", placeholder="수온")
-                priv_inputs["음지"]["ph_1"] = um3.text_input("ph", key="pr_um_ph1", placeholder="ph")
                 um2_1, um2_2, um2_3 = st.columns([1.2, 1, 1])
                 um2_1.write("")
-                priv_inputs["음지"]["temp_2"] = um2_2.text_input("수온", key="pr_um_t2", placeholder="수온")
-                priv_inputs["음지"]["ph_2"] = um2_3.text_input("ph", key="pr_um_ph2", placeholder="ph")
 
             # (양지)
             with st.container(border=True):
                 st.markdown("**(양지)**")
                 ya1, ya2, ya3 = st.columns([1.2, 1, 1])
                 priv_inputs["양지"]["pwr"] = ya1.text_input("전력 :", key="pr_ya_p", placeholder="전력 :")
-                priv_inputs["양지"]["temp_1"] = ya2.text_input("수온", key="pr_ya_t1", placeholder="수온")
-                priv_inputs["양지"]["ph_1"] = ya3.text_input("ph", key="pr_ya_ph1", placeholder="ph")
                 ya2_1, ya2_2, ya2_3 = st.columns([1.2, 1, 1])
                 ya2_1.write("")
-                priv_inputs["양지"]["temp_2"] = ya2_2.text_input("수온", key="pr_ya_t2", placeholder="수온")
-                priv_inputs["양지"]["ph_2"] = ya2_3.text_input("ph", key="pr_ya_ph2", placeholder="ph")
 
             # (돌고개)
             with st.container(border=True):
                 st.markdown("**(돌고개)**")
                 do1, do2, do3 = st.columns([1.2, 1, 1])
                 priv_inputs["돌고개"]["pwr_3"] = do1.text_input("전력 3 :", key="pr_do_p3", placeholder="전력 3 :")
-                priv_inputs["돌고개"]["temp_3"] = do2.text_input("수온", key="pr_do_t3", placeholder="수온")
-                priv_inputs["돌고개"]["ph_3"] = do3.text_input("ph", key="pr_do_ph3", placeholder="ph")
                 do2_1, do2_2, do2_3 = st.columns([1.2, 1, 1])
                 do2_1.write(""); do2_2.write(""); do2_3.write("")
                 do3_1, do3_2, do3_3 = st.columns([1.2, 1, 1])
                 priv_inputs["돌고개"]["pwr_5"] = do3_1.text_input("5 :", key="pr_do_p5", placeholder="5 :")
-                priv_inputs["돌고개"]["temp_5"] = do3_2.text_input("수온", key="pr_do_t5", placeholder="수온")
-                priv_inputs["돌고개"]["ph_5"] = do3_3.text_input("ph", key="pr_do_ph5", placeholder="ph")
 
             # (인이피)
             with st.container(border=True):
                 st.markdown("**(인이피)**")
                 in1, in2, in3 = st.columns([1.2, 1, 1])
                 priv_inputs["인이피"]["pwr"] = in1.text_input("전력 :", key="pr_in_p", placeholder="전력 :")
-                priv_inputs["인이피"]["temp_1"] = in2.text_input("수온", key="pr_in_t1", placeholder="수온")
-                priv_inputs["인이피"]["ph_1"] = in3.text_input("ph", key="pr_in_ph1", placeholder="ph")
                 in2_1, in2_2, in2_3 = st.columns([1.2, 1, 1])
                 in2_1.write("")
-                priv_inputs["인이피"]["temp_2"] = in2_2.text_input("수온", key="pr_in_t2", placeholder="수온")
-                priv_inputs["인이피"]["ph_2"] = in2_3.text_input("ph", key="pr_in_ph2", placeholder="ph")
 
             # (복지회관)
             with st.container(border=True):
                 st.markdown("**(복지회관)**")
                 wk1, wk2, wk3 = st.columns([1.2, 1, 1])
                 priv_inputs["복지회관"]["pwr"] = wk1.text_input("전력 :", key="pr_wk_p", placeholder="전력 :")
-                priv_inputs["복지회관"]["temp_1"] = wk2.text_input("수온", key="pr_wk_t1", placeholder="수온")
-                priv_inputs["복지회관"]["ph_1"] = wk3.text_input("ph", key="pr_wk_ph1", placeholder="ph")
                 wk2_1, wk2_2, wk2_3 = st.columns([1.2, 1, 1])
                 wk2_1.write("")
-                priv_inputs["복지회관"]["temp_2"] = wk2_2.text_input("수온", key="pr_wk_t2", placeholder="수온")
-                priv_inputs["복지회관"]["ph_2"] = wk2_3.text_input("ph", key="pr_wk_ph2", placeholder="ph")
 
             # 삼성리 중계
             with st.container(border=True):
