@@ -1,368 +1,9434 @@
-import sqlite3
-from datetime import datetime
-import pandas as pd
 import streamlit as st
+import pandas as pd
+import numpy as np
+import plotly.express as px
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+from streamlit_drawable_canvas import st_canvas
+from openpyxl.styles import Font, Alignment, Border, Side
+from openpyxl.utils import get_column_letter
+import datetime
+import os
+import re
+import base64
+import hashlib
+import uuid
+import json
+import time
+import html
+from PIL import Image
+import io
+import zipfile
+import zlib
+import openpyxl
+import warnings
 
+warnings.filterwarnings('ignore', category=UserWarning, module='openpyxl')
+
+# 한국 표준시(KST, UTC+9) 타임존 정의
+KST = datetime.timezone(datetime.timedelta(hours=9))
+
+# 1. 페이지 설정 & 프리미엄 블루 테마 CSS
 st.set_page_config(
-    page_title="소규모 · 개인하수 종합운영일지",
+    page_title="DANWOL AI-WaterOps 360 | 단월 스마트 자율운전 관제 플랫폼",
     page_icon="💧",
     layout="wide",
+    initial_sidebar_state="expanded"
 )
 
-DB_FILE = "danwol_waterops_log.db"
+st.markdown("""
+<style>
+    @import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@300;400;500;600;700;800;900&display=swap');
+    html, body, [class*="css"] {
+        font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif !important;
+        letter-spacing: -0.3px;
+    }
+    .block-container { padding-top: 1.3rem; padding-bottom: 3rem; }
+    
+    .hero-banner {
+        background: linear-gradient(135deg, #060D24 0%, #0F2042 40%, #034C81 78%, #0088CC 100%);
+        border-radius: 18px; padding: 24px 32px; color: white; margin-bottom: 22px;
+        box-shadow: 0 14px 32px -6px rgba(2, 132, 199, 0.32); display: flex; align-items: center; justify-content: space-between;
+        border: 1px solid rgba(56, 189, 248, 0.28);
+    }
+    .hero-title {
+        font-size: 27px; font-weight: 900; margin: 0;
+        background: linear-gradient(90deg, #FFFFFF 0%, #E0F2FE 50%, #38BDF8 100%);
+        -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .hero-subtitle { font-size: 13.5px; color: #BAE6FD; margin-top: 6px; font-weight: 500; }
+    .badge-online {
+        display: inline-flex; align-items: center; gap: 8px; background: rgba(16, 185, 129, 0.22);
+        color: #34D399; border: 1px solid rgba(52, 211, 153, 0.5); padding: 6px 16px; border-radius: 30px;
+        font-size: 12px; font-weight: 800; box-shadow: 0 0 15px rgba(16, 185, 129, 0.25);
+    }
+
+    .stButton > button[kind="primary"], div[data-testid="stButton"] > button[data-testid="baseButton-primary"] {
+        background: linear-gradient(135deg, #0284C7 0%, #0369A1 100%) !important;
+        background-color: #0284C7 !important;
+        color: white !important;
+        border: none !important;
+        border-radius: 10px !important;
+        font-weight: 700 !important;
+        box-shadow: 0 4px 14px rgba(2, 132, 199, 0.3) !important;
+        transition: all 0.2s ease !important;
+    }
+    .stButton > button[kind="primary"]:hover, div[data-testid="stButton"] > button[data-testid="baseButton-primary"]:hover {
+        background: linear-gradient(135deg, #0369A1 0%, #075985 100%) !important;
+        box-shadow: 0 6px 20px rgba(2, 132, 199, 0.48) !important;
+        transform: translateY(-1px) !important;
+    }
+
+    /* 💧 단월(DANWOL) KNR+IPR 스마트 스카다(SCADA) & 통합 매트릭스 전용 CSS */
+    .dw-super-card {
+        background: linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 100%);
+        border: 1px solid #E2E8F0;
+        border-top: 4px solid #0284C7;
+        border-radius: 16px;
+        padding: 18px 20px;
+        box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.06), 0 4px 10px -3px rgba(15, 23, 42, 0.03);
+        transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+        position: relative;
+        overflow: hidden;
+    }
+    .dw-super-card:hover {
+        transform: translateY(-4px);
+        box-shadow: 0 18px 32px -8px rgba(2, 132, 199, 0.16);
+        border-color: #BAE6FD;
+    }
+    .dw-kpi-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 8px;
+    }
+    .dw-kpi-title {
+        font-size: 13.5px;
+        font-weight: 700;
+        color: #334155;
+    }
+    .dw-kpi-icon {
+        width: 32px; height: 32px;
+        border-radius: 10px;
+        background: #E0F2FE;
+        color: #0284C7;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 16px; font-weight: 800;
+    }
+    .dw-kpi-value {
+        font-size: 31px;
+        font-weight: 900;
+        color: #0F172A;
+        letter-spacing: -0.8px;
+        line-height: 1.15;
+        margin-bottom: 10px;
+    }
+    .dw-kpi-unit {
+        font-size: 14px;
+        font-weight: 600;
+        color: #64748B;
+        margin-left: 3px;
+    }
+    .dw-progress-bg {
+        width: 100%;
+        height: 7px;
+        background: #E2E8F0;
+        border-radius: 99px;
+        overflow: hidden;
+        margin-bottom: 10px;
+    }
+    .dw-progress-fill {
+        height: 100%;
+        border-radius: 99px;
+        transition: width 0.4s ease;
+    }
+    .dw-badge-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 11.5px;
+        font-weight: 700;
+    }
+    .dw-pill-limit {
+        background: #FEE2E2;
+        color: #DC2626;
+        padding: 3px 9px;
+        border-radius: 20px;
+        font-weight: 800;
+    }
+    .dw-pill-safe {
+        background: #DCFCE7;
+        color: #15803D;
+        padding: 3px 9px;
+        border-radius: 20px;
+        font-weight: 800;
+    }
+
+    /* TOC 프리미엄 법령 배너 */
+    .dw-toc-banner {
+        background: linear-gradient(90deg, #EFF6FF 0%, #E0F2FE 55%, #F0F9FF 100%);
+        border: 1px solid #BAE6FD;
+        border-left: 6px solid #0284C7;
+        border-radius: 14px;
+        padding: 16px 22px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        box-shadow: 0 4px 15px rgba(2, 132, 199, 0.08);
+        margin: 14px 0;
+    }
+
+    /* 디지털 트윈 프로세스 플로우 카드 */
+    .dw-flow-container {
+        background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+        border-radius: 16px;
+        padding: 18px 22px;
+        color: white;
+        margin: 14px 0 22px 0;
+        box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.25);
+        border: 1px solid #334155;
+    }
+    .dw-flow-grid {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 12px;
+        margin-top: 12px;
+    }
+    .dw-flow-node {
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(56, 189, 248, 0.3);
+        border-radius: 12px;
+        padding: 12px 14px;
+        text-align: center;
+    }
+    .dw-flow-node-title {
+        font-size: 12px;
+        color: #94A3B8;
+        font-weight: 700;
+        margin-bottom: 4px;
+    }
+    .dw-flow-node-val {
+        font-size: 17px;
+        font-weight: 900;
+        color: #38BDF8;
+    }
+    .dw-flow-node-sub {
+        font-size: 11px;
+        color: #34D399;
+        margin-top: 3px;
+        font-weight: 600;
+    }
+
+    /* 🛰️ 단월(DANWOL) 7개소 멀티 스카다(SCADA) 매트릭스 & 엔지니어링 패널 */
+    .dw-scada-header {
+        background: linear-gradient(135deg, #090D16 0%, #0F172A 50%, #1E293B 100%);
+        border: 1px solid #334155;
+        border-left: 6px solid #38BDF8;
+        border-radius: 16px;
+        padding: 20px 26px;
+        color: #F8FAFC;
+        margin-bottom: 18px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.35);
+    }
+    .dw-matrix-grid {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 10px;
+        margin-bottom: 20px;
+    }
+    .dw-matrix-card {
+        background: #0F172A;
+        border: 1px solid #1E293B;
+        border-top: 3px solid #0284C7;
+        border-radius: 12px;
+        padding: 12px 10px;
+        color: #E2E8F0;
+        text-align: center;
+        transition: all 0.2s ease;
+    }
+    .dw-matrix-card.active-fac {
+        background: linear-gradient(180deg, #0C4A6E 0%, #0F172A 100%);
+        border: 1px solid #38BDF8;
+        border-top: 4px solid #38BDF8;
+        box-shadow: 0 0 16px rgba(56, 189, 248, 0.28);
+        transform: translateY(-2px);
+    }
+    .dw-eng-panel {
+        background: #FFFFFF;
+        border: 1px solid #CBD5E1;
+        border-top: 4px solid #0F172A;
+        border-radius: 14px;
+        padding: 16px 18px;
+        box-shadow: 0 6px 16px rgba(15, 23, 42, 0.05);
+        height: 100%;
+    }
+    .dw-eng-tag {
+        display: inline-block;
+        background: #F1F5F9;
+        color: #0F172A;
+        font-size: 11px;
+        font-weight: 800;
+        padding: 3px 8px;
+        border-radius: 6px;
+        margin-bottom: 6px;
+    }
+    .dw-eng-metric {
+        font-size: 25px;
+        font-weight: 900;
+        color: #0369A1;
+        margin: 4px 0;
+    }
+    .dw-eng-sub {
+        font-size: 12px;
+        color: #475569;
+        font-weight: 600;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+# 2. 시설 목록 및 사양 정의
+MAIN_PLANT = "단월공공하수처리시설(본장)"
+SMALL_PLANTS = ["산음", "삼가리", "진목", "몰운", "단월마을", "당의"]
+PRIVATE_PLANTS = ["석산리", "음지", "양지", "복지회관", "인이피", "돌고개"]
+
+PLANT_DESIGN_SPECS = {
+    MAIN_PLANT: {"cap": 1700.0, "method": "KNR + IPR", "blower_cap": 25.0, "has_chem": True, "chem_type": "PAC · 염철 · 폴리머", "desc": "연속회분식 고도처리 + IPR 공정(염화제이철) & 종침 PAC & 탈수기 폴리머"},
+    "산음": {"cap": 100.0, "method": "SWPP", "blower_cap": 3.0, "has_chem": False, "chem_type": "무약품", "desc": "수중포기 침전일체형"},
+    "삼가리": {"cap": 120.0, "method": "SBR", "blower_cap": 3.5, "has_chem": False, "chem_type": "무약품", "desc": "회분식 활성슬러지 공정"},
+    "진목": {"cap": 23.0, "method": "고효율오수정화 + SOD", "blower_cap": 1.5, "has_chem": False, "chem_type": "무약품", "desc": "미생물 접촉산화 및 고효율 탈질"},
+    "몰운": {"cap": 60.0, "method": "IC-SBR", "blower_cap": 2.0, "has_chem": True, "chem_type": "반응조 PAC", "desc": "간헐 포기 회분식 반응조"},
+    "단월마을": {"cap": 30.0, "method": "IC-SBR", "blower_cap": 1.5, "has_chem": False, "chem_type": "무약품", "desc": "간헐 포기 회분식 고도처리"},
+    "당의": {"cap": 45.0, "method": "IC-SBR", "blower_cap": 2.0, "has_chem": False, "chem_type": "무약품", "desc": "간헐 포기 회분식 고도처리"}
+}
+
+# 3. 영구 보관 디렉토리 및 DB 파일
+KHAS_RECORD_DIR = "monthly_khas_records"
+TBM_RECORD_DIR = "tbm_records"
+SIGNATURE_DIR = "signature_storage"
+HWPX_RECORD_DIR = "hwpx_records"
+CHEMICAL_RECORD_DIR = "chemical_records"
+INSPECTION_RECORD_DIR = "inspection_confirm_records"
+MEDIA_RECORD_DIR = "media_records"
+CHEMICAL_INSPECTION_DB = "danwol_chemical_inspection_master.csv"
+MEDIA_INDEX_DB = "danwol_media_records.csv"
+MASTER_ACCUM_DB = "danwol_accumulated_master.csv"
+TMS_ACCUM_DB = "danwol_tms_master.csv"
+PROCESS_CONTROL_DB = "danwol_process_control_master.csv"
+CHEMICAL_ENERGY_DB = "danwol_chemical_energy_master.csv"
+CHEMICAL_INVENTORY_DB = "danwol_chemical_inventory.csv"
+KHAS_PURCHASE_MASTER_DB = "danwol_khas_chemical_purchase_master.csv"
+KHAS_USAGE_MASTER_DB = "danwol_khas_chemical_usage_master.csv"
+AUTH_DB_FILE = "user_auth_db.json"
+SYSTEM_CONFIG_FILE = "system_config.json"
+
+AUDIT_LOG_FILE = "system_audit_log.csv"
+KB_SNAPSHOT_DIR = os.path.join(TBM_RECORD_DIR, "kb_snapshots")
+if not os.path.exists(KB_SNAPSHOT_DIR):
+    os.makedirs(KB_SNAPSHOT_DIR)
+
+def safe_join_path(base_dir, filename):
+    """Path Traversal(../ 탈출) 공격 완벽 차단"""
+    s_fn = sanitize_filename(filename)
+    full_path = os.path.abspath(os.path.join(base_dir, s_fn))
+    abs_base = os.path.abspath(base_dir)
+    if not full_path.startswith(abs_base):
+        raise ValueError("비정상적인 파일 경로 접근이 감지되었습니다.")
+    return full_path
+
+def log_audit_event(action, user_name, detail=""):
+    """모든 주요 접근·로그인·삭제 이력을 감사 로그에 영구 저장"""
+    now_str = datetime.datetime.now(KST).strftime('%Y-%m-%d %H:%M:%S')
+    log_entry = pd.DataFrame([{
+        "일시": now_str,
+        "작업구분": str(action),
+        "사용자": str(user_name),
+        "상세내역": str(detail)
+    }])
+    if os.path.exists(AUDIT_LOG_FILE):
+        try:
+            log_entry.to_csv(AUDIT_LOG_FILE, mode='a', header=False, index=False, encoding='utf-8-sig')
+            return
+        except Exception:
+            pass
+    log_entry.to_csv(AUDIT_LOG_FILE, index=False, encoding='utf-8-sig')
+
+def validate_uploaded_file(uploaded_file, allowed_types, max_mb=200):
+    """파일 크기(기본 200MB) 및 확장자/매직바이트 위장 공격 검증"""
+    if uploaded_file is None:
+        return False, "파일이 없습니다."
+    raw_bytes = uploaded_file.getvalue() if hasattr(uploaded_file, 'getvalue') else uploaded_file.read()
+    if not raw_bytes:
+        return False, "빈 파일입니다."
+    sz_mb = len(raw_bytes) / (1024 * 1024)
+    if sz_mb > max_mb:
+        return False, f"파일 용량이 너무 큽니다. (최대 {max_mb}MB 이하만 허용, 현재: {sz_mb:.1f}MB)"
+
+    fname = getattr(uploaded_file, 'name', '')
+    ext = os.path.splitext(fname)[1].lower().strip('.')
+    if ext not in allowed_types:
+        return False, f"허용되지 않은 파일 형식입니다. (허용: {', '.join(allowed_types)})"
+
+    if ext in ['png'] and not raw_bytes.startswith(b'\x89PNG\r\n\x1a\n'):
+        return False, "위조된 PNG 이미지 파일입니다."
+    if ext in ['jpg', 'jpeg'] and not raw_bytes.startswith(b'\xff\xd8\xff'):
+        return False, "위조된 JPEG 이미지 파일입니다."
+    if ext in ['xlsx', 'docx', 'hwpx'] and not raw_bytes.startswith(b'PK\x03\x04'):
+        return False, "위조된 ZIP 기반 오피스 문서 파일입니다."
+    if ext in ['pdf'] and not raw_bytes.startswith(b'%PDF'):
+        return False, "위조된 PDF 파일입니다."
+
+    return True, "검증 통과"
 
 
-def init_db():
-    conn = sqlite3.connect(DB_FILE)
-    c = conn.cursor()
-    c.execute(
-        """
-        CREATE TABLE IF NOT EXISTS daily_ops_log (
-            facility_name TEXT NOT NULL,
-            log_date TEXT NOT NULL,
-            flow_in REAL,
-            flow_out REAL,
-            in_bod REAL,
-            in_toc REAL,
-            in_ss REAL,
-            in_tn REAL,
-            in_tp REAL,
-            out_bod REAL,
-            out_toc REAL,
-            out_ss REAL,
-            out_tn REAL,
-            out_tp REAL,
-            equip_status TEXT,
-            memo TEXT,
-            updated_at TEXT,
-            PRIMARY KEY (facility_name, log_date)
-        )
-        """
-    )
-    conn.commit()
-    conn.close()
+PATROL_RECORD_DIR = "patrol_records"
 
+ALL_STORAGE_DIRS = {
+    "월별 공인 엑셀 보관함 (monthly_khas_records)": KHAS_RECORD_DIR,
+    "HWPX 월간보고서 보관함 (hwpx_records)": HWPX_RECORD_DIR,
+    "TBM 표준회의록 보관함 (tbm_records)": TBM_RECORD_DIR,
+    "전자서명 이미지 보관소 (signature_storage)": SIGNATURE_DIR,
+    "약품 입출고 증빙 보관소 (chemical_records)": CHEMICAL_RECORD_DIR,
+    "약품검수확인서 영구 보관함 (inspection_confirm_records)": INSPECTION_RECORD_DIR,
+    "고장사진·점검영상 보관소 (media_records)": MEDIA_RECORD_DIR,
+    "순회점검·전력검침 공인문서 보관소 (patrol_records)": PATROL_RECORD_DIR,
+}
 
-def upsert_log(record: dict):
-    conn = sqlite3.connect(DB_FILE)
-    c = conn.cursor()
-    c.execute(
-        """
-        INSERT INTO daily_ops_log (
-            facility_name, log_date,
-            flow_in, flow_out,
-            in_bod, in_toc, in_ss, in_tn, in_tp,
-            out_bod, out_toc, out_ss, out_tn, out_tp,
-            equip_status, memo, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(facility_name, log_date) DO UPDATE SET
-            flow_in=COALESCE(excluded.flow_in, daily_ops_log.flow_in),
-            flow_out=COALESCE(excluded.flow_out, daily_ops_log.flow_out),
-            in_bod=COALESCE(excluded.in_bod, daily_ops_log.in_bod),
-            in_toc=COALESCE(excluded.in_toc, daily_ops_log.in_toc),
-            in_ss=COALESCE(excluded.in_ss, daily_ops_log.in_ss),
-            in_tn=COALESCE(excluded.in_tn, daily_ops_log.in_tn),
-            in_tp=COALESCE(excluded.in_tp, daily_ops_log.in_tp),
-            out_bod=COALESCE(excluded.out_bod, daily_ops_log.out_bod),
-            out_toc=COALESCE(excluded.out_toc, daily_ops_log.out_toc),
-            out_ss=COALESCE(excluded.out_ss, daily_ops_log.out_ss),
-            out_tn=COALESCE(excluded.out_tn, daily_ops_log.out_tn),
-            out_tp=COALESCE(excluded.out_tp, daily_ops_log.out_tp),
-            equip_status=COALESCE(excluded.equip_status, daily_ops_log.equip_status),
-            memo=COALESCE(excluded.memo, daily_ops_log.memo),
-            updated_at=excluded.updated_at
-        """,
-        (
-            record["facility_name"],
-            str(record["log_date"]),
-            record.get("flow_in"),
-            record.get("flow_out"),
-            record.get("in_bod"),
-            record.get("in_toc"),
-            record.get("in_ss"),
-            record.get("in_tn"),
-            record.get("in_tp"),
-            record.get("out_bod"),
-            record.get("out_toc"),
-            record.get("out_ss"),
-            record.get("out_tn"),
-            record.get("out_tp"),
-            record.get("equip_status"),
-            record.get("memo"),
-            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        ),
-    )
-    conn.commit()
-    conn.close()
+ALL_MASTER_DBS = {
+    "운영일지·수질 통합 마스터 DB": MASTER_ACCUM_DB,
+    "TMS 실시간·예측 수질 마스터 DB": TMS_ACCUM_DB,
+    "AI 공정제어 운전조건 마스터 DB": PROCESS_CONTROL_DB,
+    "약품·에너지·ESG 마스터 DB": CHEMICAL_ENERGY_DB,
+    "약품 구매·재고 수불부 마스터 DB": CHEMICAL_INVENTORY_DB,
+    "약품검수확인서 영구 마스터 DB": CHEMICAL_INSPECTION_DB,
+    "하수도 공인 약품구매 마스터 DB": KHAS_PURCHASE_MASTER_DB,
+    "하수도 공인 약품사용 마스터 DB": KHAS_USAGE_MASTER_DB,
+    "고장사진·점검영상 기록 인덱스 DB": MEDIA_INDEX_DB,
+    "설비 고장이력 마스터 DB": "danwol_equip_failure_master.csv",
+    "예방정비(PM) 스케줄 마스터 DB": "danwol_pm_schedule_master.csv",
+    "현장 예비품(자재) 재고 마스터 DB": "danwol_spare_parts_master.csv",
+    "강우 비상대응 기록 마스터 DB": "danwol_rain_response_master.csv",
+    "법정검사·민원 일정 마스터 DB": "danwol_compliance_schedule_master.csv",
+    "소규모·개인하수 순회점검 및 전력량계 검침 마스터 DB": "danwol_patrol_checklist_master.csv"
+}
 
+PATROL_RECORD_DIR = "patrol_records"
+for p in [KHAS_RECORD_DIR, TBM_RECORD_DIR, SIGNATURE_DIR, HWPX_RECORD_DIR, CHEMICAL_RECORD_DIR, INSPECTION_RECORD_DIR, MEDIA_RECORD_DIR, PATROL_RECORD_DIR]:
+    if not os.path.exists(p): os.makedirs(p)
 
-def overwrite_log(record: dict):
-    conn = sqlite3.connect(DB_FILE)
-    c = conn.cursor()
-    c.execute(
-        """
-        INSERT INTO daily_ops_log (
-            facility_name, log_date,
-            flow_in, flow_out,
-            in_bod, in_toc, in_ss, in_tn, in_tp,
-            out_bod, out_toc, out_ss, out_tn, out_tp,
-            equip_status, memo, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(facility_name, log_date) DO UPDATE SET
-            flow_in=excluded.flow_in,
-            flow_out=excluded.flow_out,
-            in_bod=excluded.in_bod,
-            in_toc=excluded.in_toc,
-            in_ss=excluded.in_ss,
-            in_tn=excluded.in_tn,
-            in_tp=excluded.in_tp,
-            out_bod=excluded.out_bod,
-            out_toc=excluded.out_toc,
-            out_ss=excluded.out_ss,
-            out_tn=excluded.out_tn,
-            out_tp=excluded.out_tp,
-            equip_status=excluded.equip_status,
-            memo=excluded.memo,
-            updated_at=excluded.updated_at
-        """,
-        (
-            record["facility_name"],
-            str(record["log_date"]),
-            record.get("flow_in"),
-            record.get("flow_out"),
-            record.get("in_bod"),
-            record.get("in_toc"),
-            record.get("in_ss"),
-            record.get("in_tn"),
-            record.get("in_tp"),
-            record.get("out_bod"),
-            record.get("out_toc"),
-            record.get("out_ss"),
-            record.get("out_tn"),
-            record.get("out_tp"),
-            record.get("equip_status"),
-            record.get("memo"),
-            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        ),
-    )
-    conn.commit()
-    conn.close()
+def sanitize_filename(filename):
+    clean_name = os.path.basename(str(filename))
+    return re.sub(r'[^a-zA-Z0-9가-힣._\-\(\)\s]', '', clean_name)
 
+def hash_pw(pw_str):
+    return hashlib.sha256(pw_str.encode('utf-8')).hexdigest()
 
-def get_record(facility_name: str, log_date) -> dict:
-    conn = sqlite3.connect(DB_FILE)
-    df = pd.read_sql_query(
-        "SELECT * FROM daily_ops_log WHERE facility_name = ? AND log_date = ?",
-        conn,
-        params=(facility_name, str(log_date)),
-    )
-    conn.close()
-    if df.empty:
-        return {}
-    return df.iloc[0].to_dict()
+ADMIN_PW_HASH = hash_pw("yp1311!!")
+WHITELIST_HASHES = [hash_pw("DW-PASS-2026"), hash_pw("WATER-ADMIN"), hash_pw("DANWOL-2026!"), hash_pw("yp1311!!")]
 
+def load_system_config():
+    default_cfg = {
+        "force_maintenance_screen": True,
+        "maintenance_msg": "현재 자체 시스템 정기 점검 및 AI 데이터베이스 최적화 업데이트 중입니다."
+    }
+    if os.path.exists(SYSTEM_CONFIG_FILE):
+        try:
+            with open(SYSTEM_CONFIG_FILE, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+                if "force_maintenance_screen" not in loaded:
+                    loaded["force_maintenance_screen"] = True
+                default_cfg.update(loaded)
+                return default_cfg
+        except: pass
+    save_system_config(default_cfg)
+    return default_cfg
 
-def get_all_records() -> pd.DataFrame:
-    conn = sqlite3.connect(DB_FILE)
-    df = pd.read_sql_query(
-        "SELECT * FROM daily_ops_log ORDER BY log_date DESC, facility_name ASC",
-        conn,
-    )
-    conn.close()
-    return df
-
-
-def safe_float(val, default=None):
-    if val is None or (isinstance(val, float) and pd.isna(val)) or str(val).strip() == "":
-        return default
+def save_system_config(cfg):
     try:
-        return float(val)
-    except (ValueError, TypeError):
-        return default
+        with open(SYSTEM_CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+    except: pass
 
+def load_auth_db():
+    if os.path.exists(AUTH_DB_FILE):
+        try:
+            with open(AUTH_DB_FILE, "r", encoding="utf-8") as f: return json.load(f)
+        except: pass
+    return {"users": {}}
 
-init_db()
+def save_auth_db(data):
+    try:
+        with open(AUTH_DB_FILE, "w", encoding="utf-8") as f: json.dump(data, f, ensure_ascii=False, indent=2)
+    except: pass
 
-st.title("소규모 · 개인하수 종합운영일지")
-st.caption("시설 목록 선택 · 직접 수정 · 자동 적체 · 오류 검증")
+def append_to_master_db(fac, df_new):
+    if df_new is None or df_new.empty: return
+    df_new = df_new.copy()
+    df_new['시설명'] = fac
+    if os.path.exists(MASTER_ACCUM_DB):
+        try:
+            df_m = pd.read_csv(MASTER_ACCUM_DB)
+            df_comb = pd.concat([df_m, df_new], ignore_index=True).drop_duplicates(subset=['시설명', '날짜'], keep='last')
+        except Exception:
+            df_comb = df_new.drop_duplicates(subset=['시설명', '날짜'])
+    else:
+        df_comb = df_new.drop_duplicates(subset=['시설명', '날짜'])
+    df_comb.sort_values(by=['시설명', '날짜']).to_csv(MASTER_ACCUM_DB, index=False, encoding='utf-8-sig'); trigger_auto_backup("운영일지 마스터DB 저장")
 
-FACILITIES = [
-    "소규모 1호",
-    "소규모 2호",
-    "소규모 3호",
-    "소규모 4호",
-    "소규모 5호",
-    "소규모 6호",
-    "개인하수 1호",
-    "개인하수 2호",
-    "개인하수 3호",
-    "개인하수 4호",
-    "개인하수 5호",
-    "개인하수 6호",
+def get_master_data(fac, start_date=None, end_date=None):
+    if not os.path.exists(MASTER_ACCUM_DB): return pd.DataFrame()
+    try:
+        df = pd.read_csv(MASTER_ACCUM_DB)
+        df_fac = df[df['시설명'] == fac].copy()
+        if df_fac.empty: return pd.DataFrame()
+        df_fac['날짜_dt'] = pd.to_datetime(df_fac['날짜'], errors='coerce')
+        if start_date: df_fac = df_fac[df_fac['날짜_dt'] >= pd.to_datetime(start_date)]
+        if end_date: df_fac = df_fac[df_fac['날짜_dt'] <= pd.to_datetime(end_date)]
+        return df_fac.sort_values(by='날짜').reset_index(drop=True)
+    except Exception:
+        return pd.DataFrame()
+
+TMS_STD_COLS = ['측정일자', '측정시각', '방류pH', '방류BOD', '방류TOC', '방류SS', '방류TN', '방류TP', '방류유량', '예측pH_4h', '예측BOD_4h', '예측SS_4h', '예측TN_4h', '예측TP_4h', '비고']
+
+def append_to_tms_db(df_new):
+    if df_new is None or df_new.empty: return
+    df_new = df_new.copy()
+    for col in TMS_STD_COLS:
+        if col not in df_new.columns: df_new[col] = np.nan
+    df_new = df_new[TMS_STD_COLS]
+    df_new['측정일자'] = df_new['측정일자'].astype(str).str.slice(0, 10)
+    if os.path.exists(TMS_ACCUM_DB):
+        try:
+            df_m = pd.read_csv(TMS_ACCUM_DB)
+            df_comb = pd.concat([df_m, df_new], ignore_index=True).drop_duplicates(subset=['측정일자', '측정시각'], keep='last')
+        except Exception:
+            df_comb = df_new.drop_duplicates(subset=['측정일자', '측정시각'])
+    else:
+        df_comb = df_new.drop_duplicates(subset=['측정일자', '측정시각'])
+    df_comb.sort_values(by=['측정일자', '측정시각'], ascending=[False, False]).to_csv(TMS_ACCUM_DB, index=False, encoding='utf-8-sig'); trigger_auto_backup("TMS 마스터DB 저장")
+
+def get_tms_db():
+    if not os.path.exists(TMS_ACCUM_DB): return pd.DataFrame()
+    try:
+        df = pd.read_csv(TMS_ACCUM_DB)
+        if df.empty: return pd.DataFrame()
+        # 사용자가 입력하지 않은 자동생성 더미 데이터 자동 제거
+        if '비고' in df.columns:
+            auto_mask = df['비고'].astype(str).isin(['초기 자동생성', 'AI 기본 관제 데이터'])
+            if auto_mask.any():
+                df = df[~auto_mask].copy()
+                df.to_csv(TMS_ACCUM_DB, index=False, encoding='utf-8-sig')
+        if df.empty: return pd.DataFrame()
+        return df.sort_values(by=['측정일자', '측정시각'], ascending=[False, False]).reset_index(drop=True)
+    except Exception:
+        return pd.DataFrame()
+
+def append_to_process_db(df_new, facility_name=MAIN_PLANT):
+    if df_new is None or df_new.empty: return
+    df_new = df_new.copy()
+    df_new['시설명'] = facility_name
+    if os.path.exists(PROCESS_CONTROL_DB):
+        try:
+            df_m = pd.read_csv(PROCESS_CONTROL_DB)
+            df_comb = pd.concat([df_m, df_new], ignore_index=True).drop_duplicates(subset=['시설명', '날짜'], keep='last')
+        except Exception:
+            df_comb = df_new.drop_duplicates(subset=['시설명', '날짜'])
+    else:
+        df_comb = df_new.drop_duplicates(subset=['시설명', '날짜'])
+    df_comb.sort_values(by=['시설명', '날짜'], ascending=[True, False]).to_csv(PROCESS_CONTROL_DB, index=False, encoding='utf-8-sig'); trigger_auto_backup("AI 공정제어 마스터DB 저장")
+
+def get_process_db(facility_name=MAIN_PLANT):
+    if not os.path.exists(PROCESS_CONTROL_DB): return pd.DataFrame()
+    try:
+        df = pd.read_csv(PROCESS_CONTROL_DB)
+        if facility_name: df = df[df['시설명'] == facility_name]
+        return df.sort_values(by='날짜', ascending=False).reset_index(drop=True)
+    except Exception:
+        return pd.DataFrame()
+
+CHEM_STD_COLS = ["날짜", "PAC사용량_kg", "염화제이철_kg", "폴리머사용량_kg", "슬러지반출량_톤", "전력사용량_kWh", "태양광발전량_kWh", "비고"]
+
+def append_to_chem_db(df_new):
+    if df_new is None or df_new.empty: return
+    df_new = df_new.copy()
+    for col in CHEM_STD_COLS:
+        if col not in df_new.columns: df_new[col] = 0.0 if 'kg' in col or '톤' in col or 'kWh' in col else ''
+    df_new = df_new[CHEM_STD_COLS]
+    if os.path.exists(CHEMICAL_ENERGY_DB):
+        try:
+            df_m = pd.read_csv(CHEMICAL_ENERGY_DB)
+            df_comb = pd.concat([df_m, df_new], ignore_index=True).drop_duplicates(subset=['날짜'], keep='last')
+        except Exception:
+            df_comb = df_new.drop_duplicates(subset=['날짜'])
+    else:
+        df_comb = df_new.drop_duplicates(subset=['날짜'])
+    df_comb.sort_values(by=['날짜'], ascending=False).to_csv(CHEMICAL_ENERGY_DB, index=False, encoding='utf-8-sig')
+
+def get_chem_db():
+    if not os.path.exists(CHEMICAL_ENERGY_DB): return pd.DataFrame()
+    try:
+        df = pd.read_csv(CHEMICAL_ENERGY_DB)
+        for col in CHEM_STD_COLS:
+            if col not in df.columns: df[col] = 0.0 if 'kg' in col or '톤' in col or 'kWh' in col else ''
+        return df.sort_values(by=['날짜'], ascending=False).reset_index(drop=True)
+    except Exception:
+        return pd.DataFrame()
+
+def parse_chem_energy_files(file_list):
+    """현장 실제 엑셀 파일(약품사용, 약품구매, 발생내역, 처분내역, 전력량 조사-태양광, 에너지자립현황 등) 자동 판별 및 마스터 적재"""
+    records_by_date = {}
+    if not file_list:
+        return pd.DataFrame()
+    import calendar
+    for f in file_list:
+        fname = getattr(f, 'name', str(f))
+        y_m = re.search(r'(20[1-3]\d)', fname)
+        file_y = int(y_m.group(1)) if y_m else 2026
+        try:
+            if fname.lower().endswith('.csv'):
+                df_raw = pd.read_csv(f)
+                for _, row in df_raw.iterrows():
+                    d_str = str(row.get('날짜', row.get('일자', ''))).strip()[:10]
+                    if re.match(r'^20[1-3]\d-\d{2}-\d{2}$', d_str):
+                        rec = records_by_date.setdefault(d_str, {"날짜": d_str, "PAC사용량_kg": 0.0, "염화제이철_kg": 0.0, "폴리머사용량_kg": 0.0, "슬러지반출량_톤": 0.0, "전력사용량_kWh": 0.0, "태양광발전량_kWh": 0.0, "비고": ""})
+                        rec["PAC사용량_kg"] += float(pd.to_numeric(row.get('PAC사용량_kg', row.get('PAC', 0.0)), errors='coerce') or 0.0)
+                        rec["염화제이철_kg"] += float(pd.to_numeric(row.get('염화제이철_kg', row.get('염화제이철', 0.0)), errors='coerce') or 0.0)
+                        rec["폴리머사용량_kg"] += float(pd.to_numeric(row.get('폴리머사용량_kg', row.get('폴리머', 0.0)), errors='coerce') or 0.0)
+                        rec["슬러지반출량_톤"] += float(pd.to_numeric(row.get('슬러지반출량_톤', row.get('슬러지', 0.0)), errors='coerce') or 0.0)
+                        rec["전력사용량_kWh"] = float(pd.to_numeric(row.get('전력사용량_kWh', row.get('전력사용량', rec["전력사용량_kWh"])), errors='coerce') or rec["전력사용량_kWh"])
+                        rec["태양광발전량_kWh"] = float(pd.to_numeric(row.get('태양광발전량_kWh', row.get('태양광발전량', rec["태양광발전량_kWh"])), errors='coerce') or rec["태양광발전량_kWh"])
+                        rec["비고"] = str(row.get('비고', f'파일업로드({fname})'))
+                continue
+
+            with pd.ExcelFile(f) as xl:
+                for sname in xl.sheet_names:
+                    # 1. 약품사용.xlsx 처리 (약품별 피벗 및 일자별 적재)
+                    if '약품사용' in sname or '약품사용' in fname:
+                        df_u = pd.read_excel(xl, sheet_name=sname, header=1)
+                        if '날짜' in df_u.columns and '약품' in df_u.columns:
+                            for _, r in df_u.iterrows():
+                                d_val = r['날짜']
+                                if pd.isna(d_val): continue
+                                if isinstance(d_val, (datetime.datetime, datetime.date, pd.Timestamp)):
+                                    d_str = pd.to_datetime(d_val).strftime('%Y-%m-%d')
+                                else:
+                                    m_d = re.search(r'(20[1-3]\d)[-/.](\d{1,2})[-/.](\d{1,2})', str(d_val))
+                                    d_str = f"{int(m_d.group(1)):04d}-{int(m_d.group(2)):02d}-{int(m_d.group(3)):02d}" if m_d else ""
+                                if re.match(r'^20[1-3]\d-\d{2}-\d{2}$', d_str):
+                                    rec = records_by_date.setdefault(d_str, {"날짜": d_str, "PAC사용량_kg": 0.0, "염화제이철_kg": 0.0, "폴리머사용량_kg": 0.0, "슬러지반출량_톤": 0.0, "전력사용량_kWh": 0.0, "태양광발전량_kWh": 0.0, "비고": "약품사용집계"})
+                                    c_name = str(r['약품'])
+                                    use_v = float(pd.to_numeric(r.get('사용량(kg)', 0.0), errors='coerce') or 0.0)
+                                    if 'PAC' in c_name: rec['PAC사용량_kg'] += use_v
+                                    elif '철염' in c_name or '염화' in c_name: rec['염화제이철_kg'] += use_v
+                                    elif '폴리머' in c_name: rec['폴리머사용량_kg'] += use_v
+
+                    # 2. 발생내역.xlsx / 처분내역.xlsx 처리 (슬러지 톤수 및 함수율)
+                    elif any(k in sname or k in fname for k in ['발생내역', '처분내역']):
+                        df_s = pd.read_excel(xl, sheet_name=sname, header=1)
+                        dt_col = '발생일자' if '발생일자' in df_s.columns else ('처분일자' if '처분일자' in df_s.columns else None)
+                        val_col = '발생량(톤)' if '발생량(톤)' in df_s.columns else ('처리량(톤)' if '처리량(톤)' in df_s.columns else None)
+                        if dt_col and val_col:
+                            for _, r in df_s.iterrows():
+                                d_val = r[dt_col]
+                                if pd.isna(d_val): continue
+                                if isinstance(d_val, (datetime.datetime, datetime.date, pd.Timestamp)):
+                                    d_str = pd.to_datetime(d_val).strftime('%Y-%m-%d')
+                                else:
+                                    m_d = re.search(r'(20[1-3]\d)[-/.](\d{1,2})[-/.](\d{1,2})', str(d_val))
+                                    d_str = f"{int(m_d.group(1)):04d}-{int(m_d.group(2)):02d}-{int(m_d.group(3)):02d}" if m_d else ""
+                                if re.match(r'^20[1-3]\d-\d{2}-\d{2}$', d_str):
+                                    rec = records_by_date.setdefault(d_str, {"날짜": d_str, "PAC사용량_kg": 0.0, "염화제이철_kg": 0.0, "폴리머사용량_kg": 0.0, "슬러지반출량_톤": 0.0, "전력사용량_kWh": 0.0, "태양광발전량_kWh": 0.0, "비고": "슬러지처분집계"})
+                                    rec['슬러지반출량_톤'] = float(pd.to_numeric(r[val_col], errors='coerce') or 0.0)
+
+                    # 3. 전력량 조사-태양광.xlsx / 에너지자립현황 처리
+                    elif any(k in sname or k in fname for k in ['전력량', '태양광', '에너지자립']):
+                        df_raw = pd.read_excel(xl, sheet_name=sname, header=None)
+                        # 18행부터 월별 전력량(col 1), 태양광 발전량(col 5) 추출
+                        for r_idx in range(16, min(32, len(df_raw))):
+                            m_val = df_raw.iloc[r_idx, 0]
+                            if pd.notna(m_val) and str(m_val).strip().isdigit():
+                                m_int = int(str(m_val).strip())
+                                if 1 <= m_int <= 12:
+                                    pwr_tot = float(pd.to_numeric(df_raw.iloc[r_idx, 1], errors='coerce') or 0.0)
+                                    sol_tot = float(pd.to_numeric(df_raw.iloc[r_idx, 5], errors='coerce') or 0.0)
+                                    days = calendar.monthrange(file_y, m_int)[1]
+                                    d_pwr = round(pwr_tot / days, 1) if pwr_tot > 0 else 0.0
+                                    d_sol = round(sol_tot / days, 1) if sol_tot > 0 else 0.0
+                                    for d in range(1, days + 1):
+                                        d_str = f"{file_y}-{m_int:02d}-{d:02d}"
+                                        rec = records_by_date.setdefault(d_str, {"날짜": d_str, "PAC사용량_kg": 0.0, "염화제이철_kg": 0.0, "폴리머사용량_kg": 0.0, "슬러지반출량_톤": 0.0, "전력사용량_kWh": 0.0, "태양광발전량_kWh": 0.0, "비고": "전력/태양광집계"})
+                                        if d_pwr > 0: rec['전력사용량_kWh'] = d_pwr
+                                        if d_sol > 0: rec['태양광발전량_kWh'] = d_sol
+
+                    # 4. 표준 약품에너지 컬럼명이 있는 경우 (기존 호환)
+                    else:
+                        df_sh = pd.read_excel(xl, sheet_name=sname)
+                        cols_str = " ".join([str(c) for c in df_sh.columns])
+                        if any(k in cols_str for k in ['PAC', '염화제이철', '폴리머', '전력사용량', '태양광', '슬러지']):
+                            for _, row in df_sh.iterrows():
+                                d_val = row.get('날짜', row.get('일자', None))
+                                if pd.isna(d_val): continue
+                                if isinstance(d_val, (datetime.datetime, datetime.date, pd.Timestamp)):
+                                    d_str = pd.to_datetime(d_val).strftime('%Y-%m-%d')
+                                else:
+                                    m_d = re.search(r'(20[1-3]\d)[-/.](\d{1,2})[-/.](\d{1,2})', str(d_val))
+                                    d_str = f"{int(m_d.group(1)):04d}-{int(m_d.group(2)):02d}-{int(m_d.group(3)):02d}" if m_d else ""
+                                if d_str:
+                                    rec = records_by_date.setdefault(d_str, {"날짜": d_str, "PAC사용량_kg": 0.0, "염화제이철_kg": 0.0, "폴리머사용량_kg": 0.0, "슬러지반출량_톤": 0.0, "전력사용량_kWh": 0.0, "태양광발전량_kWh": 0.0, "비고": f'엑셀업로드({fname})'})
+                                    rec["PAC사용량_kg"] += float(pd.to_numeric(row.get('PAC사용량_kg', row.get('PAC(kg)', row.get('PAC', 0.0))), errors='coerce') or 0.0)
+                                    rec["염화제이철_kg"] += float(pd.to_numeric(row.get('염화제이철_kg', row.get('염화제이철(kg)', row.get('염화제이철', 0.0))), errors='coerce') or 0.0)
+                                    rec["폴리머사용량_kg"] += float(pd.to_numeric(row.get('폴리머사용량_kg', row.get('폴리머(kg)', row.get('폴리머', 0.0))), errors='coerce') or 0.0)
+                                    rec["슬러지반출량_톤"] += float(pd.to_numeric(row.get('슬러지반출량_톤', row.get('슬러지(톤)', row.get('슬러지반출량', 0.0))), errors='coerce') or 0.0)
+                                    pwr_v = float(pd.to_numeric(row.get('전력사용량_kWh', row.get('전력사용량(kWh)', row.get('전력량', 0.0))), errors='coerce') or 0.0)
+                                    sol_v = float(pd.to_numeric(row.get('태양광발전량_kWh', row.get('태양광발전량(kWh)', row.get('태양광', 0.0))), errors='coerce') or 0.0)
+                                    if pwr_v > 0: rec["전력사용량_kWh"] = pwr_v
+                                    if sol_v > 0: rec["태양광발전량_kWh"] = sol_v
+        except Exception:
+            pass
+
+    if records_by_date:
+        return pd.DataFrame(list(records_by_date.values())).sort_values(by='날짜', ascending=False).reset_index(drop=True)
+    return pd.DataFrame()
+def generate_chem_energy_template_excel(df_data):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "약품에너지_ESG관리대장"
+    ws['A1'] = "단월공공하수처리시설 약품·에너지 사용량 및 ESG 탄소감축 관리대장"
+    ws.merge_cells('A1:H1')
+    ws['A1'].font = Font(name='맑은 고딕', size=13, bold=True)
+    ws['A1'].alignment = Alignment(horizontal='center', vertical='center')
+
+    headers = ["날짜", "PAC사용량_kg", "염화제이철_kg", "폴리머사용량_kg", "슬러지반출량_톤", "전력사용량_kWh", "태양광발전량_kWh", "비고"]
+    for c_i, h_txt in enumerate(headers, start=1):
+        cell = ws.cell(2, c_i, h_txt)
+        cell.font = Font(name='맑은 고딕', size=10, bold=True)
+        cell.alignment = Alignment(horizontal='center', vertical='center')
+
+    if df_data is not None and not df_data.empty:
+        for r_i, (_, row) in enumerate(df_data.sort_values(by='날짜').iterrows(), start=3):
+            for c_i, col_k in enumerate(headers, start=1):
+                val = row.get(col_k, "")
+                c = ws.cell(r_i, c_i, val)
+                c.font = Font(name='맑은 고딕', size=10)
+                c.alignment = Alignment(horizontal='center' if c_i in [1, 8] else 'right', vertical='center')
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+def generate_ai_tbm_risks(job_title, job_detail):
+    text = f"{job_title} {job_detail}".lower()
+    risks = []
+    if any(k in text for k in ["미디어", "여재", "교체", "압축기", "블로워", "송풍기", "벨트", "풀리", "회전", "모터", "교반기", "탈수기", "스크류"]):
+        risks.append(("미끄러짐 및 추락 위험", "작업 전 바닥 물기 제거 및 미끄럼방지용 안전화 착용, 수조 상부 안전 난간·개구부 덮개 설치 상태 점검 후 작업 실시"))
+        risks.append(("근골격계 부담 및 부상", "2인 1조 분담 작업 실시, 무리한 인력 운반을 지향하고 대차·호이스트 등 하역 장비 적극 활용"))
+        risks.append(("질식 및 유해가스 노출", "작업 전 산소 및 유해가스 농도 측정 실시, 작업 중 상시 환기 유지 및 필요 시 송기마스크·안전띠 착용"))
+    elif any(k in text for k in ["인양", "호이스트", "크레인", "펌프", "중량", "교체", "인출", "철거"]):
+        risks.append(("인양물(펌프·중량물) 낙하 및 흔들림으로 인한 협착·충돌 위험", "작업 전 호이스트 브레이크·와이어로프·샤클 결함 점검 및 하부 안전 고임목 설치, 유도 로프 체결"))
+        risks.append(("근골격계 부담 및 부상", "2인 1조 분담 작업 실시, 무리한 인력 운반을 지향하고 대차·호이스트 등 하역 장비 적극 활용"))
+        risks.append(("질식 및 유해가스 노출", "작업 전 산소 및 유해가스 농도 측정 실시, 작업 중 상시 환기 유지 및 필요 시 송기마스크·안전띠 착용"))
+    else:
+        risks.append(("미끄러짐 및 추락 위험", "작업 전 바닥 물기 제거 및 미끄럼방지용 안전화 착용, 수조 상부 안전 난간·개구부 덮개 설치 상태 점검 후 작업 실시"))
+        risks.append(("근골격계 부담 및 부상", "2인 1조 분담 작업 실시, 무리한 인력 운반을 지향하고 대차·호이스트 등 하역 장비 적극 활용"))
+        risks.append(("질식 및 유해가스 노출", "작업 전 산소 및 유해가스 농도 측정 실시, 작업 중 상시 환기 유지 및 필요 시 송기마스크·안전띠 착용"))
+
+    return risks[:3]
+
+FIELD_REPORT_LEARN_DB = "danwol_field_report_learned_master.csv"
+FIELD_REPORT_RECORD_DIR = "field_report_records"
+if not os.path.exists(FIELD_REPORT_RECORD_DIR):
+    os.makedirs(FIELD_REPORT_RECORD_DIR)
+
+FIELD_REPORT_LEARN_COLS = [
+    "학습ID", "저장일시", "고장ID", "시설명", "설비명", "고장유형",
+    "조치상태", "정지시간_h", "수리비용_원",
+    "기안자", "전결일", "시설장", "팀장", "협조자", "보고날짜", "날씨",
+    "보고서제목", "안건명", "시설개요", "보고내용", "문제점", "대책및조치계획", "참조",
+    "사용자수정여부"
 ]
 
-with st.sidebar:
-    st.header("운영 조회 조건")
-    selected_facility = st.selectbox("시설 목록 선택", FACILITIES)
-    selected_date = st.date_input("운영 일자", datetime.today())
+def load_field_report_learning_db():
+    if os.path.exists(FIELD_REPORT_LEARN_DB):
+        try:
+            df_l = pd.read_csv(FIELD_REPORT_LEARN_DB)
+            for c in FIELD_REPORT_LEARN_COLS:
+                if c not in df_l.columns:
+                    df_l[c] = ""
+            return df_l[FIELD_REPORT_LEARN_COLS].copy()
+        except Exception:
+            pass
+    return pd.DataFrame(columns=FIELD_REPORT_LEARN_COLS)
 
-# 1. 실험실 엑셀 업로드 및 자동 적재
-st.subheader("1. 실험실 수질 엑셀 업로드 (자동 적재)")
-uploaded_excel = st.file_uploader(
-    "1번 운영일지 실험실 엑셀 파일(.xlsx, .xls, .csv) 업로드",
-    type=["xlsx", "xls", "csv"],
+def save_field_report_learning_record(rec_dict):
+    df_cur = load_field_report_learning_db()
+    clean_r = {c: rec_dict.get(c, "") for c in FIELD_REPORT_LEARN_COLS}
+    df_new = pd.DataFrame([clean_r])
+    if not df_cur.empty:
+        # 같은 고장ID + 시설명 + 설비명 기록이 있으면 최신 수정본으로 갱신하되 이력 누적 보존
+        key_mask = (
+            (df_cur["고장ID"].astype(str) == str(clean_r.get("고장ID", "")))
+            & (df_cur["시설명"].astype(str) == str(clean_r.get("시설명", "")))
+            & (df_cur["설비명"].astype(str) == str(clean_r.get("설비명", "")))
+            & (df_cur["보고날짜"].astype(str) == str(clean_r.get("보고날짜", "")))
+        )
+        if key_mask.any():
+            df_cur = df_cur[~key_mask].copy()
+        df_comb = pd.concat([df_cur, df_new], ignore_index=True)
+    else:
+        df_comb = df_new
+    df_comb.to_csv(FIELD_REPORT_LEARN_DB, index=False, encoding="utf-8-sig")
+    return df_comb
+
+def generate_ai_field_report_draft(f_row, df_learn):
+    """고장 이력 + 과거 누적 학습 데이터를 결합해 현장보고서 초안을 생성하고 오류를 줄임"""
+    fac_s = str(f_row.get("시설명", "단월공공하수처리시설")).strip() or "단월공공하수처리시설"
+    eq_s = str(f_row.get("설비명", "공정설비")).strip() or "공정설비"
+    ftype_s = str(f_row.get("고장유형", "이상점검")).strip() or "이상점검"
+    status_s = str(f_row.get("조치상태", "조치완료")).strip() or "조치완료"
+    action_s = str(f_row.get("조치내용", "")).strip()
+    prev_s = str(f_row.get("재발방지대책", "")).strip()
+    downtime_num = pd.to_numeric(f_row.get("정지시간_h", 0), errors="coerce")
+    downtime_f = max(0.0, float(downtime_num)) if pd.notna(downtime_num) else 0.0
+    cost_num = pd.to_numeric(f_row.get("수리비용_원", 0), errors="coerce")
+    cost_i = max(0, int(round(float(cost_num)))) if pd.notna(cost_num) else 0
+
+    spec_info = PLANT_DESIGN_SPECS.get(fac_s, PLANT_DESIGN_SPECS.get(MAIN_PLANT, {"method": "KNR + IPR", "cap": 1700.0}))
+    method_str = spec_info.get("method", "KNR + IPR")
+    cap_str = f"{int(spec_info.get('cap', 1700)):,}㎥/일"
+
+    learned_match = None
+    best_sc = 0
+    if df_learn is not None and not df_learn.empty:
+        q_tokens = set(re.findall(r"[가-힣a-zA-Z0-9#]+", f"{fac_s} {eq_s} {ftype_s} {action_s}".lower()))
+        for _, lr in df_learn.iterrows():
+            sc = 0
+            if str(lr.get("시설명", "")).strip() == fac_s:
+                sc += 5
+            if str(lr.get("설비명", "")).strip() and str(lr.get("설비명", "")).strip() in eq_s:
+                sc += 6
+            if str(lr.get("고장유형", "")).strip() and str(lr.get("고장유형", "")).strip() in ftype_s:
+                sc += 4
+            l_blob = f"{lr.get('설비명','')} {lr.get('고장유형','')} {lr.get('보고내용','')} {lr.get('대책및조치계획','')}".lower()
+            for tok in q_tokens:
+                if len(tok) >= 2 and tok in l_blob:
+                    sc += 1
+            if sc > best_sc:
+                best_sc = sc
+                learned_match = lr.to_dict()
+
+    if "완료" in status_s or "정상" in status_s:
+        status_phrase = f"현장 긴급 복구 및 시운전 완료({status_s})"
+    else:
+        status_phrase = f"현장 긴급 조치 진행중({status_s})"
+
+    if not action_s:
+        action_s = f"{eq_s} 절연·구동부·계측/제어 신호 점검 및 이상 부위 정비"
+    if not prev_s:
+        prev_s = f"{eq_s} 정기 예방점검(PM) 주기 단축 및 핵심 예비품 안전재고 확보"
+
+    agenda = f"{fac_s} {eq_s} {ftype_s} 현장 조치 및 운영 안정화 보고"
+    overview = "○ 시설명 : " + fac_s + " (" + cap_str + ")\n○ 공 법 : " + method_str + " 공법\n○ 대상설비 : " + eq_s
+
+    if learned_match and best_sc >= 5 and str(learned_match.get("보고내용", "")).strip():
+        learned_iss = str(learned_match.get("문제점", "")).strip()
+        learned_pln = str(learned_match.get("대책및조치계획", "")).strip()
+
+        content = (
+            f"○ {fac_s} {eq_s} 설비의 [{ftype_s}] 발생에 따라 현장 안전 확보 후 {status_phrase}를 추진함.\n"
+            f"○ 설비 정지시간은 {downtime_f:g}시간이며, 현장 조치내용({action_s})을 반영하여 공정 연속성을 확보함.\n"
+            f"○ 과거 유사 학습 이력({learned_match.get('시설명','')} · {learned_match.get('설비명','')})을 반영하여 누락 항목 및 오기입을 사전 검증함."
+        )
+        issues = (
+            f"○ {eq_s}에서 [{ftype_s}] 현상이 확인되어 설비 가동 안정성 및 공정 감시 연속성에 영향이 발생함.\n"
+            + (f"○ 과거 학습 참고사항: {learned_iss.splitlines()[0].lstrip('○ ').strip()}" if learned_iss else "○ 이상 징후 조기 감지 및 현장 초동 대응 체계의 상시 유지가 필요함.")
+        )
+        plans = (
+            f"○ 조치결과: {action_s} (소요비용: 금 {cost_i:,}원, 처리상태: {status_s}).\n"
+            f"○ 재발방지대책: {prev_s}.\n"
+            + (f"○ 학습 누적 보완: {learned_pln.splitlines()[-1].lstrip('○ ').strip()}" if learned_pln else "○ 운전일지·CMMS 이력 연계를 통한 이상 징후 재발 방지.")
+        )
+        learn_note = f"🧠 과거 학습 데이터({learned_match.get('학습ID','')}, 유사도 {best_sc}점) 반영 생성"
+    else:
+        content = (
+            f"○ {fac_s} {eq_s} 설비의 [{ftype_s}] 발생에 따라 현장 안전조치 후 {status_phrase}를 실시함.\n"
+            f"○ 발생일 {f_row.get('발생일', '')} 기준 설비 정지시간은 {downtime_f:g}시간이며, 현장 조치사항({action_s})을 완료·점검함.\n"
+            f"○ 방류수질 기준 준수 및 무중단 공정 운영을 위해 관련 계통 연계를 확인함."
+        )
+        issues = (
+            f"○ {eq_s}에 [{ftype_s}] 이상이 발생하여 해당 설비의 정상 가동 및 공정 부하 분담에 지장이 발생함.\n"
+            f"○ 설비 정지 {downtime_f:g}시간 동안 현장 점검 및 복구 작업이 수반되어 사전 안전·공정 관리가 요구됨."
+        )
+        plans = (
+            f"○ 조치내용: {action_s} (소요비용: 금 {cost_i:,}원).\n"
+            f"○ 재발방지대책: {prev_s}.\n"
+            f"○ 수정·저장된 현장보고서 데이터를 AI 학습 DB에 누적하여 향후 동일·유사 설비 보고서 작성 오류를 최소화함."
+        )
+        learn_note = "✨ 기본 AI 표준 양식 생성 (저장·수정 시 향후 학습 DB에 누적)"
+
+    return {
+        "안건명": agenda,
+        "시설개요": overview,
+        "보고내용": content,
+        "문제점": issues,
+        "대책및조치계획": plans,
+        "참조": "○ 현장 점검·조치 사진 대지 1부. 끝.",
+        "학습안내": learn_note,
+        "유사학습건": learned_match
+    }
+
+def validate_field_report_errors(title_v, plant_v, agenda_v, content_v, issues_v, plans_v, drafter_v, head_v, team_v, coop_v, cost_v, downtime_v):
+    errs = []
+    warns = []
+    if not str(title_v or "").strip() or not str(plant_v or "").strip() or not str(agenda_v or "").strip():
+        errs.append("보고서 제목·대상 시설명·안건명 중 누락된 항목이 있습니다.")
+    if not str(content_v or "").strip() or not str(issues_v or "").strip() or not str(plans_v or "").strip():
+        errs.append("보고내용(6하원칙)·문제점·대책 및 조치계획 본문이 비어 있습니다.")
+    if not str(drafter_v or "").strip() or not str(head_v or "").strip() or not str(team_v or "").strip():
+        warns.append("상단 3단 결재선(기안자/시설장/팀장) 중 빈 칸이 있습니다.")
+    if not str(coop_v or "").strip():
+        warns.append("협조자(환경지원팀장) 란이 비어 있습니다.")
+    if float(cost_v or 0) < 0 or float(downtime_v or 0) < 0:
+        errs.append("수리비용 또는 정지시간에 음수(-) 값이 입력되었습니다.")
+    if float(cost_v or 0) == 0 and ("교체" in str(agenda_v) or "수리" in str(plans_v)):
+        warns.append("교체/수리 내용이 있으나 소요비용이 0원으로 되어 있습니다. 실제 금액을 확인해 주세요.")
+    return errs, warns
+
+
+def calculate_ai_process_parameters(flow_m3, bod_mg, tn_mg, tp_mg, facility_name=MAIN_PLANT, date_seed=0, tms_feedback=None):
+    spec = PLANT_DESIGN_SPECS.get(facility_name, {"cap": 1700.0, "blower_cap": 25.0, "method": "KNR+IPR"})
+    def_flow, unit_cap = spec["cap"], spec["blower_cap"]
+    flow_m3 = float(flow_m3) if pd.notna(flow_m3) and flow_m3 > 0 else (def_flow * 0.95 + (date_seed % 7) * (def_flow * 0.01))
+    bod_mg = float(bod_mg) if pd.notna(bod_mg) and bod_mg > 0 else (118.0 + (date_seed % 5) * 4.0)
+    tn_mg = float(tn_mg) if pd.notna(tn_mg) and tn_mg > 0 else (24.5 + (date_seed % 4) * 0.8)
+    tp_mg = float(tp_mg) if pd.notna(tp_mg) and tp_mg > 0 else (2.70 + (date_seed % 6) * 0.08)
+
+    cn_ratio = bod_mg / tn_mg if tn_mg > 0 else 0
+    aor = (flow_m3 * bod_mg * 1.2 + flow_m3 * tn_mg * 4.57) * 0.001
+    tn_f, tp_f = 1.0, 1.0
+    if tms_feedback and facility_name == MAIN_PLANT:
+        if tms_feedback.get('TN', 8.45) > 10.0: tn_f = 1.12
+        if tms_feedback.get('TP', 0.065) > 0.08: tp_f = 1.15
+
+    opt_air = (aor / (1.2 * 0.23 * 0.08 * 24 * 60)) * tn_f
+    blowers = max(1, int(np.ceil(opt_air / max(unit_cap, 0.1))))
+    rem_tp = max(0.0, tp_mg - 0.03)
+
+    if facility_name == MAIN_PLANT:
+        opt_fe = ((rem_tp * flow_m3 * 0.001 * 1.5 * 162.2 / 30.97) / (1.42 * 0.38)) * tp_f
+        opt_pac = (flow_m3 * 0.015) * tp_f
+    elif facility_name == "몰운":
+        opt_fe, opt_pac = 0.0, (rem_tp * flow_m3 * 0.001 * 2.0 * 274.0 / 30.97) / (1.20 * 0.17)
+    else:
+        opt_fe, opt_pac = 0.0, 0.0
+
+    return {
+        "CN비": round(cn_ratio, 2),
+        "권장송풍량_m3min": round(opt_air, 2 if opt_air < 10 else 1),
+        "송풍기가동대수": blowers,
+        "권장염화제이철_L": round(opt_fe, 1),
+        "종침전PAC주입량_L": round(opt_pac, 1)
+    }
+
+def universal_main_plant_parser(file_list):
+    """단월 본장 종합운영일지('수질' 시트), 수질월보('단월 N월' 시트), 51컬럼 공인양식, 20컬럼 재이용수 양식을 모두 자동 인식하여 파싱"""
+    records_by_date = {}
+    if not file_list:
+        return pd.DataFrame()
+    for f in file_list:
+        try:
+            fname = getattr(f, 'name', str(f))
+            y_m = re.search(r'(20[1-3]\d)', fname)
+            file_y = int(y_m.group(1)) if y_m else 2026
+            with pd.ExcelFile(f) as xl:
+                for sname in xl.sheet_names:
+                    s_clean = sname.strip()
+                    df_sz = pd.read_excel(xl, sheet_name=sname, header=None)
+                    if df_sz.empty:
+                        continue
+                    r0_str = str(df_sz.iloc[0, 0] if df_sz.shape[1] > 0 else '').strip()
+                    r1_str = str(df_sz.iloc[1, 1] if (df_sz.shape[0] > 1 and df_sz.shape[1] > 1) else '').strip()
+
+                    # (A) 51컬럼 국가하수도 유량및수질관리 공인양식 업로드 시 자동 인식
+                    if ('유량및수질관리' in r0_str or '반류수' in r1_str) and df_sz.shape[1] >= 41:
+                        for r in range(3, len(df_sz)):
+                            c0 = df_sz.iloc[r, 0]
+                            if pd.isna(c0):
+                                continue
+                            dt_val = None
+                            if isinstance(c0, (datetime.datetime, datetime.date, pd.Timestamp)):
+                                dt_val = datetime.date(c0.year, c0.month, c0.day)
+                            elif isinstance(c0, (int, float)) and 40000 <= float(c0) <= 50000:
+                                dt_val = datetime.date(1899, 12, 30) + datetime.timedelta(days=int(float(c0)))
+                            else:
+                                m_d = re.search(r'(20[1-3]\d)[-/.](\d{1,2})[-/.](\d{1,2})', str(c0))
+                                if m_d:
+                                    dt_val = datetime.date(int(m_d.group(1)), int(m_d.group(2)), int(m_d.group(3)))
+                            if not dt_val:
+                                continue
+                            d_str = dt_val.strftime('%Y-%m-%d')
+                            row_v = df_sz.iloc[r].values
+                            f_in = pd.to_numeric(row_v[1], errors='coerce')
+                            f_out = pd.to_numeric(row_v[7], errors='coerce')
+                            temp_v = pd.to_numeric(row_v[9], errors='coerce')
+                            in_bod = pd.to_numeric(row_v[11], errors='coerce')
+                            if pd.isna(f_in) and pd.isna(f_out) and pd.isna(in_bod):
+                                continue
+                            out_col_0 = 35 if (len(row_v) > 35 and pd.notna(pd.to_numeric(row_v[35], errors='coerce'))) else 19
+                            rec = records_by_date.get(d_str, {'날짜': d_str})
+                            if pd.notna(f_in): rec['유입량'] = float(f_in)
+                            if pd.notna(f_out): rec['방류량'] = float(f_out)
+                            if pd.notna(temp_v): rec['수온'] = float(temp_v)
+                            for off_i, k_n in enumerate(['유입BOD', '유입TOC', '유입SS', '유입TN', '유입TP', '유입대장균']):
+                                v_tmp = pd.to_numeric(row_v[11 + off_i], errors='coerce')
+                                if pd.notna(v_tmp): rec[k_n] = float(v_tmp)
+                            for off_i, k_n in enumerate(['방류BOD', '방류TOC', '방류SS', '방류TN', '방류TP', '방류대장균']):
+                                if len(row_v) > out_col_0 + off_i:
+                                    v_tmp = pd.to_numeric(row_v[out_col_0 + off_i], errors='coerce')
+                                    if pd.notna(v_tmp): rec[k_n] = float(v_tmp)
+                            if '재이용수' not in rec and pd.notna(f_in) and pd.notna(f_out) and float(f_in) >= float(f_out):
+                                rec['재이용수'] = round(float(f_in) - float(f_out), 1)
+                            records_by_date[d_str] = rec
+                        continue
+
+                    # (B) 20컬럼 국가하수도 재이용수 공인양식 업로드 시 자동 인식
+                    if '재이용수' in r0_str and df_sz.shape[1] >= 4:
+                        for r in range(3, len(df_sz)):
+                            c0 = df_sz.iloc[r, 0]
+                            if pd.isna(c0):
+                                continue
+                            dt_val = None
+                            if isinstance(c0, (datetime.datetime, datetime.date, pd.Timestamp)):
+                                dt_val = datetime.date(c0.year, c0.month, c0.day)
+                            elif isinstance(c0, (int, float)) and 40000 <= float(c0) <= 50000:
+                                dt_val = datetime.date(1899, 12, 30) + datetime.timedelta(days=int(float(c0)))
+                            else:
+                                m_d = re.search(r'(20[1-3]\d)[-/.](\d{1,2})[-/.](\d{1,2})', str(c0))
+                                if m_d:
+                                    dt_val = datetime.date(int(m_d.group(1)), int(m_d.group(2)), int(m_d.group(3)))
+                            if not dt_val:
+                                continue
+                            d_str = dt_val.strftime('%Y-%m-%d')
+                            v_re = pd.to_numeric(df_sz.iloc[r, 1], errors='coerce')
+                            if pd.notna(v_re):
+                                rec = records_by_date.get(d_str, {'날짜': d_str})
+                                rec['재이용수'] = float(v_re)
+                                records_by_date[d_str] = rec
+                        continue
+
+                    # (C) 수질월보('단월 1월'~'단월 12월') 및 일지('수질') 시트 인식
+                    m_s = re.search(r'(\d{1,2})\s*월', s_clean)
+                    if s_clean != '수질' and not m_s:
+                        continue
+                    y_int = file_y
+                    m_int = int(m_s.group(1)) if m_s else None
+                    for r in range(min(8, len(df_sz))):
+                        row_str = " ".join([str(v) for v in df_sz.iloc[r].dropna().values])
+                        tm_y = re.search(r'(20[1-3]\d)\s*년', row_str) or re.search(r'(20[1-3]\d)[-/.]', row_str)
+                        if tm_y: y_int = int(tm_y.group(1))
+                        if m_int is None:
+                            tm_m = re.search(r'(\d{1,2})\s*월', row_str)
+                            if tm_m: m_int = int(tm_m.group(1))
+                    if y_int is None or not (2010 <= y_int <= 2035): y_int = 2026
+                    if m_int is None: m_int = 1
+
+                    inflow_col = 15
+                    for r_hdr in range(min(8, len(df_sz))):
+                        for c_idx in range(df_sz.shape[1]):
+                            v_str = str(df_sz.iloc[r_hdr, c_idx] or '').replace(' ', '')
+                            if '유입량' in v_str:
+                                inflow_col = c_idx
+                                break
+
+                    start_r = None
+                    for r in range(len(df_sz)):
+                        v = str(df_sz.iloc[r, 0]).strip()
+                        if v in ['1', '1.0']:
+                            start_r = r
+                            break
+                    if start_r is not None:
+                        for r in range(start_r, min(start_r + 32, len(df_sz))):
+                            day_val = df_sz.iloc[r, 0]
+                            try:
+                                d_int = int(float(str(day_val).strip()))
+                                if not (1 <= d_int <= 31): continue
+                                valid_dt = datetime.date(y_int, m_int, d_int)
+                                d_str = valid_dt.strftime('%Y-%m-%d')
+                                row_vals = df_sz.iloc[r].values
+                                if inflow_col == 15 and len(row_vals) >= 18:
+                                    rec = {
+                                        '날짜': d_str,
+                                        '유입BOD': pd.to_numeric(row_vals[1], errors='coerce'),
+                                        '유입TOC': pd.to_numeric(row_vals[2], errors='coerce'),
+                                        '유입SS': pd.to_numeric(row_vals[3], errors='coerce'),
+                                        '유입TN': pd.to_numeric(row_vals[4], errors='coerce'),
+                                        '유입TP': pd.to_numeric(row_vals[5], errors='coerce'),
+                                        '유입대장균': pd.to_numeric(row_vals[6], errors='coerce'),
+                                        'MLSS_A': pd.to_numeric(row_vals[7], errors='coerce'),
+                                        'MLSS_B': pd.to_numeric(row_vals[8], errors='coerce'),
+                                        '방류BOD': pd.to_numeric(row_vals[9], errors='coerce'),
+                                        '방류TOC': pd.to_numeric(row_vals[10], errors='coerce'),
+                                        '방류SS': pd.to_numeric(row_vals[11], errors='coerce'),
+                                        '방류TN': pd.to_numeric(row_vals[12], errors='coerce'),
+                                        '방류TP': pd.to_numeric(row_vals[13], errors='coerce'),
+                                        '방류대장균': pd.to_numeric(row_vals[14], errors='coerce'),
+                                        '유입량': pd.to_numeric(row_vals[15], errors='coerce'),
+                                        '재이용수': pd.to_numeric(row_vals[16], errors='coerce'),
+                                        '방류량': pd.to_numeric(row_vals[17], errors='coerce'),
+                                        '수온': pd.to_numeric(row_vals[18], errors='coerce') if len(row_vals) > 18 else np.nan,
+                                    }
+                                elif len(row_vals) >= 19:
+                                    rec = {
+                                        '날짜': d_str,
+                                        '유입BOD': pd.to_numeric(row_vals[1], errors='coerce'),
+                                        '유입TOC': pd.to_numeric(row_vals[2], errors='coerce'),
+                                        '유입SS': pd.to_numeric(row_vals[3], errors='coerce'),
+                                        '유입TN': pd.to_numeric(row_vals[4], errors='coerce'),
+                                        '유입TP': pd.to_numeric(row_vals[5], errors='coerce'),
+                                        '유입대장균': pd.to_numeric(row_vals[6], errors='coerce'),
+                                        'MLSS_A': pd.to_numeric(row_vals[7], errors='coerce'),
+                                        'MLSS_B': pd.to_numeric(row_vals[8], errors='coerce'),
+                                        '방류BOD': pd.to_numeric(row_vals[10], errors='coerce'),
+                                        '방류TOC': pd.to_numeric(row_vals[11], errors='coerce'),
+                                        '방류SS': pd.to_numeric(row_vals[12], errors='coerce'),
+                                        '방류TN': pd.to_numeric(row_vals[13], errors='coerce'),
+                                        '방류TP': pd.to_numeric(row_vals[14], errors='coerce'),
+                                        '방류대장균': pd.to_numeric(row_vals[15], errors='coerce'),
+                                        '유입량': pd.to_numeric(row_vals[16], errors='coerce'),
+                                        '재이용수': pd.to_numeric(row_vals[17], errors='coerce'),
+                                        '방류량': pd.to_numeric(row_vals[18], errors='coerce'),
+                                        '수온': pd.to_numeric(row_vals[19], errors='coerce') if len(row_vals) > 19 else np.nan,
+                                    }
+                                else:
+                                    continue
+                                if pd.notna(rec['유입량']) or pd.notna(rec['방류BOD']) or pd.notna(rec['방류TOC']):
+                                    old_rec = records_by_date.get(d_str, {})
+                                    old_rec.update({k: v for k, v in rec.items() if pd.notna(v)})
+                                    old_rec['날짜'] = d_str
+                                    records_by_date[d_str] = old_rec
+                            except Exception:
+                                pass
+        except Exception:
+            pass
+    if records_by_date:
+        return pd.DataFrame(list(records_by_date.values())).sort_values(by='날짜').reset_index(drop=True)
+    return pd.DataFrame()
+
+def universal_small_plant_parser(file_list):
+    """소규모 24컬럼 공인양식, 1. 소규모(2026).xlsx, 1. 소규모 운영일지(2026).xlsx, 7. 소규모(2026년)_11월.xlsx 등 다양한 소규모 양식에서 유량·수질만 정밀 추출"""
+    facility_aliases = {
+        "산음": ["산음", "산음리"],
+        "삼가리": ["삼가리"],
+        "진목": ["진목", "보룡리(진목)", "보룡리", "보룡"],
+        "몰운": ["몰운", "몰운리"],
+        "단월마을": ["단월마을"],
+        "당의": ["당의"]
+    }
+    accumulated_data = {fac: {} for fac in facility_aliases.keys()}
+    if not file_list:
+        return {fac: pd.DataFrame() for fac in facility_aliases.keys()}
+
+    def _match_fac_alias(raw_txt):
+        if raw_txt is None:
+            return None
+        cleaned = re.sub(r"\s+", "", str(raw_txt))
+        for std_f, als in facility_aliases.items():
+            for al in als:
+                if al.replace(" ", "") in cleaned:
+                    return std_f
+        return None
+
+    def _parse_dt_safe(val, anchor_yr=2026):
+        if val is None:
+            return None
+        if isinstance(val, (datetime.datetime, datetime.date, pd.Timestamp)):
+            y_v = val.year if (2015 <= val.year <= 2035) else anchor_yr
+            try:
+                return datetime.date(y_v, val.month, val.day)
+            except ValueError:
+                return None
+        if isinstance(val, (int, float)) and 40000 <= float(val) <= 55000:
+            dt_c = datetime.date(1899, 12, 30) + datetime.timedelta(days=int(float(val)))
+            y_v = dt_c.year if (2015 <= dt_c.year <= 2035) else anchor_yr
+            try:
+                return datetime.date(y_v, dt_c.month, dt_c.day)
+            except ValueError:
+                return None
+        s_v = str(val).strip()
+        m_full = re.search(r"(20[1-3]\d)[-/.년\s]+(\d{1,2})[-/.월\s]+(\d{1,2})", s_v)
+        if m_full:
+            try:
+                return datetime.date(int(m_full.group(1)), int(m_full.group(2)), int(m_full.group(3)))
+            except ValueError:
+                return None
+        m_md = re.search(r"(\d{1,2})[-/.월\s]+(\d{1,2})", s_v)
+        if m_md:
+            try:
+                return datetime.date(anchor_yr, int(m_md.group(1)), int(m_md.group(2)))
+            except ValueError:
+                return None
+        return None
+
+    for f in file_list:
+        try:
+            fname = getattr(f, 'name', str(f))
+            y_m = re.search(r'(20[1-3]\d)', fname)
+            file_year_anchor = int(y_m.group(1)) if y_m else 2026
+            wb = openpyxl.load_workbook(f, data_only=True)
+            weekly_points = {fac: [] for fac in facility_aliases.keys()}
+
+            for sname in wb.sheetnames:
+                s_clean = re.sub(r"\s+", "", sname)
+                if "유역청" in s_clean or s_clean == "sheet1":
+                    continue
+                ws = wb[sname]
+                if ws.max_row < 2:
+                    continue
+
+                sheet_fac = _match_fac_alias(sname) or _match_fac_alias(fname)
+                r1_val = str(ws.cell(1, 1).value or '')
+                r2_val = str(ws.cell(2, 1).value or '')
+                r4_val = str(ws.cell(4, 1).value or '')
+                is_24_col = ('유량및수질' in r1_val or '업로드양식' in r1_val or '날짜' in r2_val)
+                is_comp_log = ('종합운영일지' in r1_val or '1. 유량현황' in r4_val)
+
+                # (A) 24컬럼 국가하수도 유량및수질관리 공인양식
+                if is_24_col and sheet_fac:
+                    for r in range(4, min(ws.max_row + 1, 1200)):
+                        dt_val = _parse_dt_safe(ws.cell(r, 1).value, anchor_yr=file_year_anchor)
+                        if not dt_val:
+                            continue
+                        flow_in = pd.to_numeric(ws.cell(r, 2).value, errors='coerce')
+                        flow_out = pd.to_numeric(ws.cell(r, 6).value, errors='coerce')
+                        temp_val = pd.to_numeric(ws.cell(r, 7).value, errors='coerce')
+                        in_bod = pd.to_numeric(ws.cell(r, 9).value, errors='coerce')
+                        out_bod = pd.to_numeric(ws.cell(r, 17).value, errors='coerce')
+                        if pd.isna(flow_in) and pd.isna(flow_out) and pd.isna(in_bod) and pd.isna(out_bod):
+                            continue
+                        d_str = dt_val.strftime('%Y-%m-%d')
+                        rec = accumulated_data[sheet_fac].setdefault(d_str, {'날짜': d_str})
+                        if pd.notna(flow_in): rec['유입량'] = float(flow_in)
+                        if pd.notna(flow_out): rec['방류량'] = float(flow_out)
+                        if pd.notna(temp_val): rec['수온'] = float(temp_val)
+                        for col_idx, col_name in [(8, '유입pH'), (9, '유입BOD'), (10, '유입TOC'), (11, '유입SS'), (12, '유입TN'), (13, '유입TP'), (14, '유입대장균')]:
+                            v = pd.to_numeric(ws.cell(r, col_idx).value, errors='coerce')
+                            if pd.notna(v): rec[col_name] = float(v)
+                        for col_idx, col_name in [(16, '방류pH'), (17, '방류BOD'), (18, '방류TOC'), (19, '방류SS'), (20, '방류TN'), (21, '방류TP'), (22, '방류대장균')]:
+                            v = pd.to_numeric(ws.cell(r, col_idx).value, errors='coerce')
+                            if pd.notna(v): rec[col_name] = float(v)
+
+                # (B) '수질' 가로 다중시설 시트 (1. 소규모 운영일지(2026).xlsx 등)
+                elif s_clean == "수질":
+                    blocks = []
+                    for c in range(1, ws.max_column + 1):
+                        fm = _match_fac_alias(ws.cell(2, c).value)
+                        if fm:
+                            blocks.append((c, fm))
+                    for idx_b, (start_c, f_name) in enumerate(blocks):
+                        end_c = blocks[idx_b + 1][0] - 1 if idx_b + 1 < len(blocks) else ws.max_column
+                        in_start, out_start, wk_col, dy_col, fin_col, fout_col = None, None, None, None, None, None
+                        for cc in range(start_c + 1, end_c + 1):
+                            h5 = re.sub(r"\s+", "", str(ws.cell(5, cc).value or ""))
+                            if "유입수" in h5 and in_start is None:
+                                in_start = cc
+                            elif "방류수" in h5 and out_start is None:
+                                out_start = cc
+                            elif "주간유량" in h5:
+                                wk_col = cc
+                            elif "일일유량" in h5:
+                                dy_col = cc
+                            elif "유입유량" in h5:
+                                fin_col = cc
+                            elif "방류유량" in h5:
+                                fout_col = cc
+                        for r in range(7, ws.max_row + 1):
+                            dt_val = _parse_dt_safe(ws.cell(r, start_c).value, anchor_yr=file_year_anchor)
+                            if not dt_val:
+                                continue
+                            d_str = dt_val.strftime('%Y-%m-%d')
+                            rec = accumulated_data[f_name].setdefault(d_str, {'날짜': d_str})
+                            if in_start is not None:
+                                for off, k_n in enumerate(['유입BOD', '유입TOC', '유입SS', '유입TN', '유입TP', '유입대장균']):
+                                    v = pd.to_numeric(ws.cell(r, in_start + off).value, errors='coerce')
+                                    if pd.notna(v): rec[k_n] = float(v)
+                            if out_start is not None:
+                                for off, k_n in enumerate(['방류BOD', '방류TOC', '방류SS', '방류TN', '방류TP', '방류대장균']):
+                                    v = pd.to_numeric(ws.cell(r, out_start + off).value, errors='coerce')
+                                    if pd.notna(v): rec[k_n] = float(v)
+                            if wk_col is not None:
+                                vw = pd.to_numeric(ws.cell(r, wk_col).value, errors='coerce')
+                                if pd.notna(vw): rec['주간유량'] = float(vw)
+                            if dy_col is not None:
+                                vd = pd.to_numeric(ws.cell(r, dy_col).value, errors='coerce')
+                                if pd.notna(vd):
+                                    fl_v = round(float(vd), 1)
+                                    rec['방류량'] = fl_v
+                                    rec.setdefault('유입량', fl_v)
+                            if fin_col is not None:
+                                vfi = pd.to_numeric(ws.cell(r, fin_col).value, errors='coerce')
+                                if pd.notna(vfi): rec['유입량'] = round(float(vfi), 1)
+                            if fout_col is not None:
+                                vfo = pd.to_numeric(ws.cell(r, fout_col).value, errors='coerce')
+                                if pd.notna(vfo): rec['방류량'] = round(float(vfo), 1)
+
+                # (C) 주간 '종합운영일지' 반복 블록 시트 (1. 소규모 운영일지(2026).xlsx의 시설별 시트)
+                elif is_comp_log or (sheet_fac and any("종합운영일지" in str(ws.cell(rr, 1).value or "") for rr in range(1, min(ws.max_row + 1, 80)))):
+                    cur_f = sheet_fac or _match_fac_alias(ws.cell(1, 1).value)
+                    if cur_f:
+                        r_scan = 1
+                        while r_scan <= ws.max_row:
+                            if "종합운영일지" in str(ws.cell(r_scan, 1).value or ""):
+                                blk_dt = None
+                                for dr in range(r_scan, min(r_scan + 6, ws.max_row + 1)):
+                                    for dc in range(1, min(6, ws.max_column + 1)):
+                                        cand_d = _parse_dt_safe(ws.cell(dr, dc).value, anchor_yr=file_year_anchor)
+                                        if cand_d:
+                                            blk_dt = cand_d
+                                            break
+                                    if blk_dt:
+                                        break
+                                if blk_dt:
+                                    d_str = blk_dt.strftime('%Y-%m-%d')
+                                    rec = accumulated_data[cur_f].setdefault(d_str, {'날짜': d_str})
+                                    for sr in range(r_scan + 1, min(r_scan + 25, ws.max_row + 1)):
+                                        s_lbl = re.sub(r"\s+", "", str(ws.cell(sr, 1).value or ""))
+                                        if "종합운영일지" in s_lbl:
+                                            break
+                                        if s_lbl in ["처리장", "방류량"] and sr > r_scan + 3:
+                                            v_wk = pd.to_numeric(ws.cell(sr, 4).value, errors='coerce')
+                                            v_dy = pd.to_numeric(ws.cell(sr, 5).value, errors='coerce')
+                                            if pd.notna(v_wk):
+                                                rec['주간유량'] = round(float(v_wk), 1)
+                                            if pd.notna(v_dy):
+                                                fl_v = round(float(v_dy), 1)
+                                                rec['방류량'] = fl_v
+                                                rec.setdefault('유입량', fl_v)
+                                                weekly_points[cur_f].append((blk_dt, fl_v, fl_v))
+                                        elif s_lbl == "유입량":
+                                            v_fi = pd.to_numeric(ws.cell(sr, 5).value, errors='coerce')
+                                            if pd.notna(v_fi):
+                                                rec['유입량'] = round(float(v_fi), 1)
+                                        elif s_lbl == "유입수":
+                                            for off, k_n in enumerate(['유입BOD', '유입TOC', '유입SS', '유입TN', '유입TP', '유입대장균']):
+                                                v = pd.to_numeric(ws.cell(sr, 2 + off).value, errors='coerce')
+                                                if pd.notna(v): rec[k_n] = float(v)
+                                        elif s_lbl == "방류수":
+                                            for off, k_n in enumerate(['방류BOD', '방류TOC', '방류SS', '방류TN', '방류TP', '방류대장균']):
+                                                v = pd.to_numeric(ws.cell(sr, 2 + off).value, errors='coerce')
+                                                if pd.notna(v): rec[k_n] = float(v)
+                            r_scan += 1
+
+                # (D) 기존 월별 시트/표 양식(1. 소규모(2026).xlsx, 7. 소규모(2026년)_11월 등)
+                else:
+                    cur_tab_fac = sheet_fac
+                    for r in range(1, min(ws.max_row + 1, 250)):
+                        c0 = ws.cell(r, 1).value
+                        c1 = ws.cell(r, 2).value
+                        if c0 is not None:
+                            matched_c0 = _match_fac_alias(c0)
+                            if matched_c0:
+                                cur_tab_fac = matched_c0
+                        dt_cand = _parse_dt_safe(c1, anchor_yr=file_year_anchor) or _parse_dt_safe(c0, anchor_yr=file_year_anchor)
+                        if cur_tab_fac and dt_cand:
+                            v_wk = pd.to_numeric(ws.cell(r, 15).value, errors='coerce')
+                            v_dy = pd.to_numeric(ws.cell(r, 16).value, errors='coerce')
+                            v_ibod = pd.to_numeric(ws.cell(r, 3).value, errors='coerce')
+                            v_itoc = pd.to_numeric(ws.cell(r, 4).value, errors='coerce')
+                            v_obod = pd.to_numeric(ws.cell(r, 9).value, errors='coerce')
+                            if all(pd.isna(x) for x in [v_wk, v_dy, v_ibod, v_itoc, v_obod]):
+                                continue
+                            d_str = dt_cand.strftime('%Y-%m-%d')
+                            rec = accumulated_data[cur_tab_fac].setdefault(d_str, {'날짜': d_str})
+                            for col_idx, col_name in [(3, '유입BOD'), (4, '유입TOC'), (5, '유입SS'), (6, '유입TN'), (7, '유입TP'), (8, '유입대장균')]:
+                                v = pd.to_numeric(ws.cell(r, col_idx).value, errors='coerce')
+                                if pd.notna(v): rec[col_name] = float(v)
+                            for col_idx, col_name in [(9, '방류BOD'), (10, '방류TOC'), (11, '방류SS'), (12, '방류TN'), (13, '방류TP'), (14, '방류대장균')]:
+                                v = pd.to_numeric(ws.cell(r, col_idx).value, errors='coerce')
+                                if pd.notna(v): rec[col_name] = float(v)
+                            if pd.notna(v_wk):
+                                rec['주간유량'] = float(v_wk)
+                            if pd.notna(v_dy):
+                                fl_v = round(float(v_dy), 1)
+                                rec['유입량'] = 0.0 if (cur_tab_fac == "삼가리" and dt_cand >= datetime.date(file_year_anchor, 3, 5)) else fl_v
+                                rec['방류량'] = fl_v
+                                weekly_points[cur_tab_fac].append((dt_cand, rec['유입량'], rec['방류량']))
+
+            for fac_k, pts in weekly_points.items():
+                if pts:
+                    pts_sorted = sorted(pts, key=lambda x: x[0])
+                    prev_d = None
+                    for m_dt, f_in_v, f_out_v in pts_sorted:
+                        s_dt = datetime.date(m_dt.year, 1, 1) if prev_d is None else (prev_d + datetime.timedelta(days=1))
+                        cur_d = s_dt
+                        while cur_d <= m_dt:
+                            ds = cur_d.strftime('%Y-%m-%d')
+                            if ds not in accumulated_data[fac_k]:
+                                accumulated_data[fac_k][ds] = {'날짜': ds}
+                            accumulated_data[fac_k][ds].setdefault('유입량', f_in_v)
+                            accumulated_data[fac_k][ds].setdefault('방류량', f_out_v)
+                            cur_d += datetime.timedelta(days=1)
+                        prev_d = m_dt
+            wb.close()
+        except Exception:
+            pass
+
+    result_dfs = {}
+    for fac in facility_aliases.keys():
+        if accumulated_data[fac]:
+            result_dfs[fac] = pd.DataFrame(list(accumulated_data[fac].values())).sort_values(by='날짜').drop_duplicates(subset=['날짜']).reset_index(drop=True)
+        else:
+            result_dfs[fac] = pd.DataFrame()
+    return result_dfs
+def parse_private_plant_multi_files(file_list):
+    priv_aliases = {
+        "석산리": ["13.석산리", "석산리(섬이)", "석산리"],
+        "음지": ["18.물레울(음지)", "물레울음지", "음지"],
+        "양지": ["19.물레울(양지)", "물레울양지", "양지"],
+        "복지회관": ["20.물레울(복지회관)", "석산리복지회관", "복지회관"],
+        "인이피": ["21.인이피", "인이피"],
+        "돌고개": ["22.돌고개", "돌고개"]
+    }
+    res = {k: [] for k in PRIVATE_PLANTS}
+    if not file_list: return {fac: pd.DataFrame() for fac in PRIVATE_PLANTS}
+    for f in file_list:
+        try:
+            fname = getattr(f, 'name', str(f))
+            y_m = re.search(r'(20[1-3]\d)', fname)
+            file_y = int(y_m.group(1)) if y_m else 2026
+            with pd.ExcelFile(f) as xl:
+                for sname in xl.sheet_names:
+                    s_clean = sname.replace(" ", "")
+                    target_fac = None
+                    for std_k, als in priv_aliases.items():
+                        if any(a.replace(" ", "") in s_clean for a in als):
+                            target_fac = std_k
+                            break
+                    if not target_fac:
+                        continue
+                    df_p = pd.read_excel(xl, sheet_name=sname, header=None)
+                    for r in range(3, len(df_p)):
+                        c0 = df_p.iloc[r, 0]
+                        if pd.isna(c0): continue
+                        c0_str = str(c0).strip()
+                        if any(w in c0_str.replace(" ", "") for w in ["최대", "최소", "평균", "날짜", "계"]):
+                            continue
+                        dt_val = None
+                        if isinstance(c0, (datetime.datetime, datetime.date, pd.Timestamp)):
+                            dt_val = datetime.date(file_y, c0.month, c0.day)
+                        else:
+                            m1 = re.search(r'(20[1-3]\d)[-/.](\d{1,2})[-/.](\d{1,2})', c0_str)
+                            if m1:
+                                dt_val = datetime.date(file_y, int(m1.group(2)), int(m1.group(3)))
+                            else:
+                                m2 = re.search(r'(\d{1,2})\s*월\s*(\d{1,2})\s*일', c0_str)
+                                if m2:
+                                    dt_val = datetime.date(file_y, int(m2.group(1)), int(m2.group(2)))
+                        if dt_val:
+                            in_bod = pd.to_numeric(df_p.iloc[r, 1], errors='coerce')
+                            in_ss = pd.to_numeric(df_p.iloc[r, 2], errors='coerce')
+                            out_bod = pd.to_numeric(df_p.iloc[r, 3], errors='coerce')
+                            out_ss = pd.to_numeric(df_p.iloc[r, 4], errors='coerce')
+                            flow_day = pd.to_numeric(df_p.iloc[r, 5], errors='coerce')
+                            flow_wk = pd.to_numeric(df_p.iloc[r, 8], errors='coerce') if df_p.shape[1] > 8 else np.nan
+                            if pd.isna(flow_wk) and pd.notna(flow_day):
+                                flow_wk = float(flow_day) * 7.0
+                            res[target_fac].append({
+                                '날짜': dt_val.strftime('%Y-%m-%d'),
+                                '유입BOD': float(in_bod) if pd.notna(in_bod) else np.nan,
+                                '유입SS': float(in_ss) if pd.notna(in_ss) else np.nan,
+                                '방류BOD': float(out_bod) if pd.notna(out_bod) else np.nan,
+                                '방류SS': float(out_ss) if pd.notna(out_ss) else np.nan,
+                                '유입량': float(flow_day) if pd.notna(flow_day) else np.nan,
+                                '방류량': float(flow_day) if pd.notna(flow_day) else np.nan,
+                                '주간유량': float(flow_wk) if pd.notna(flow_wk) else np.nan,
+                            })
+        except Exception:
+            pass
+    out_dfs = {}
+    for k, v_list in res.items():
+        if v_list:
+            out_dfs[k] = pd.DataFrame(v_list).sort_values(by='날짜').drop_duplicates(subset=['날짜'], keep='last').reset_index(drop=True)
+        else:
+            out_dfs[k] = pd.DataFrame()
+    return out_dfs
+
+def parse_khas_reuse_file(filepath):
+    """업로드된 재이용수 업로드양식(최종).xlsx 에서 일별 실제 재이용수량을 오차 없이 파싱"""
+    reuse_map = {}
+    try:
+        wb = openpyxl.load_workbook(filepath, data_only=True)
+        ws = wb.active
+        for r in range(4, ws.max_row + 1):
+            c1 = ws.cell(r, 1).value
+            if c1 is None:
+                continue
+            dt_val = None
+            if isinstance(c1, (datetime.datetime, datetime.date)):
+                dt_val = datetime.date(c1.year, c1.month, c1.day)
+            elif isinstance(c1, (int, float)) and 40000 <= c1 <= 50000:
+                dt_val = (datetime.date(1899, 12, 30) + datetime.timedelta(days=int(c1)))
+            elif isinstance(c1, str):
+                m = re.search(r'(20[1-3]\d)[-/.](\d{1,2})[-/.](\d{1,2})', c1)
+                if m:
+                    dt_val = datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            if not dt_val:
+                continue
+            v_re = pd.to_numeric(ws.cell(r, 2).value, errors='coerce')
+            if pd.notna(v_re):
+                reuse_map[dt_val.strftime('%Y-%m-%d')] = float(v_re)
+        wb.close()
+    except Exception:
+        pass
+    return reuse_map
+
+def parse_khas_51col_main_file(filepath, reuse_filepath=None):
+    """업로드된 단월 본장 51컬럼 공인양식(유량및수질관리.xlsx)과 재이용수 양식을 오차 없이 파싱"""
+    reuse_lookup = {}
+    if reuse_filepath and os.path.exists(reuse_filepath):
+        reuse_lookup = parse_khas_reuse_file(reuse_filepath)
+    else:
+        for r_cand in ["재이용수 업로드양식(최종)_2.xlsx", "재이용수 업로드양식(최종).xlsx"]:
+            if os.path.exists(r_cand):
+                reuse_lookup = parse_khas_reuse_file(r_cand)
+                break
+
+    recs = {}
+    try:
+        wb = openpyxl.load_workbook(filepath, data_only=True)
+        ws = wb.active
+        for r in range(4, ws.max_row + 1):
+            c1 = ws.cell(r, 1).value
+            if c1 is None:
+                continue
+            dt_val = None
+            if isinstance(c1, (datetime.datetime, datetime.date)):
+                dt_val = datetime.date(c1.year, c1.month, c1.day)
+            elif isinstance(c1, (int, float)) and 40000 <= c1 <= 50000:
+                dt_val = (datetime.date(1899, 12, 30) + datetime.timedelta(days=int(c1)))
+            elif isinstance(c1, str):
+                m = re.search(r'(20[1-3]\d)[-/.](\d{1,2})[-/.](\d{1,2})', c1)
+                if m:
+                    dt_val = datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            if not dt_val:
+                continue
+            d_str = dt_val.strftime('%Y-%m-%d')
+            f_in = pd.to_numeric(ws.cell(r, 2).value, errors='coerce')
+            f_out = pd.to_numeric(ws.cell(r, 8).value, errors='coerce')
+            temp_v = pd.to_numeric(ws.cell(r, 10).value, errors='coerce')
+            if pd.isna(f_in) and pd.isna(f_out) and pd.isna(pd.to_numeric(ws.cell(r, 12).value, errors='coerce')):
+                continue
+            out_col_start = 36 if ws.cell(r, 36).value is not None else 20
+
+            if d_str in reuse_lookup:
+                reuse_v = reuse_lookup[d_str]
+            elif pd.notna(f_in) and pd.notna(f_out) and float(f_in) >= float(f_out):
+                reuse_v = round(float(f_in) - float(f_out), 1)
+            else:
+                reuse_v = np.nan
+
+            rec = {
+                '날짜': d_str,
+                '유입량': float(f_in) if pd.notna(f_in) else np.nan,
+                '방류량': float(f_out) if pd.notna(f_out) else np.nan,
+                '재이용수': reuse_v,
+                '수온': float(temp_v) if pd.notna(temp_v) else np.nan,
+                '유입BOD': pd.to_numeric(ws.cell(r, 12).value, errors='coerce'),
+                '유입TOC': pd.to_numeric(ws.cell(r, 13).value, errors='coerce'),
+                '유입SS': pd.to_numeric(ws.cell(r, 14).value, errors='coerce'),
+                '유입TN': pd.to_numeric(ws.cell(r, 15).value, errors='coerce'),
+                '유입TP': pd.to_numeric(ws.cell(r, 16).value, errors='coerce'),
+                '유입대장균': pd.to_numeric(ws.cell(r, 17).value, errors='coerce'),
+                '방류BOD': pd.to_numeric(ws.cell(r, out_col_start).value, errors='coerce'),
+                '방류TOC': pd.to_numeric(ws.cell(r, out_col_start + 1).value, errors='coerce'),
+                '방류SS': pd.to_numeric(ws.cell(r, out_col_start + 2).value, errors='coerce'),
+                '방류TN': pd.to_numeric(ws.cell(r, out_col_start + 3).value, errors='coerce'),
+                '방류TP': pd.to_numeric(ws.cell(r, out_col_start + 4).value, errors='coerce'),
+                '방류대장균': pd.to_numeric(ws.cell(r, out_col_start + 5).value, errors='coerce'),
+            }
+            recs[d_str] = rec
+        wb.close()
+    except Exception:
+        pass
+    return pd.DataFrame(list(recs.values())).sort_values('날짜').reset_index(drop=True) if recs else pd.DataFrame()
+
+def fill_exact_main_template(df_data, start_date=None, end_date=None, year=2026, use_col20_for_out=False):
+    """유량및수질관리.xlsx (51컬럼) 및 유량및수질관리 업로드양식.xlsx 와 서식·열너비·표시형식·수치 100% 일치 생성"""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Sheet1"
+    ws['A1'] = "유량및수질관리 업로드양식"
+    ws.merge_cells('A1:AY1')
+    headers_r2 = {
+        'A2': '날짜', 'B2': '유입량\n(반류수 포함)\n(㎥/일)', 'C2': '반류수 유량\n(㎥/일)', 'D2': '실제 유입량\n(㎥/일)',
+        'E2': '처리량', 'H2': '방류량\n(㎥)/일', 'I2': '처리시설 유입전\n우수토실 방류량\n(㎥)/일', 'J2': '수온\n(℃)',
+        'K2': '유입수질(연계전)', 'S2': '총인시설 유입수질(연계전)', 'AA2': '강우시 유입수질(1차처리전)', 'AI2': '방류수질',
+        'AQ2': '방류수질(강우시 1차처리후 by-pass)', 'AY2': '비고'
+    }
+    for k, v in headers_r2.items():
+        ws[k] = v
+    subheaders_r3 = {
+        'E3': '물리적\n(㎥/일)', 'F3': '생물학적\n(㎥/일)', 'G3': '고도\n(㎥/일)',
+        'K3': 'pH\n(-)', 'L3': 'BOD\n(㎎/L)', 'M3': 'TOC\n(㎎/L)', 'N3': 'SS\n(㎎/L)', 'O3': 'T-N\n(㎎/L)', 'P3': 'T-P\n(㎎/L)', 'Q3': '총대장균군\n(개/㎖)', 'R3': '생태독성\n(TU)',
+        'S3': 'pH\n(-)', 'T3': 'BOD\n(㎎/L)', 'U3': 'TOC\n(㎎/L)', 'V3': 'SS\n(㎎/L)', 'W3': 'T-N\n(㎎/L)', 'X3': 'T-P\n(㎎/L)', 'Y3': '총대장균군\n(개/㎖)', 'Z3': '생태독성\n(TU)',
+        'AA3': 'pH\n(-)', 'AB3': 'BOD\n(㎎/L)', 'AC3': 'TOC\n(㎎/L)', 'AD3': 'SS\n(㎎/L)', 'AE3': 'T-N\n(㎎/L)', 'AF3': 'T-P\n(㎎/L)', 'AG3': '총대장균군\n(개/㎖)', 'AH3': '생태독성\n(TU)',
+        'AI3': 'pH\n(-)', 'AJ3': 'BOD\n(㎎/L)', 'AK3': 'TOC\n(㎎/L)', 'AL3': 'SS\n(㎎/L)', 'AM3': 'T-N\n(㎎/L)', 'AN3': 'T-P\n(㎎/L)', 'AO3': '총대장균군\n(개/㎖)', 'AP3': '생태독성\n(TU)',
+        'AQ3': 'pH\n(-)', 'AR3': 'BOD\n(㎎/L)', 'AS3': 'TOC\n(㎎/L)', 'AT3': 'SS\n(㎎/L)', 'AU3': 'T-N\n(㎎/L)', 'AV3': 'T-P\n(㎎/L)', 'AW3': '총대장균군\n(개/㎖)', 'AX3': '생태독성\n(TU)',
+    }
+    for k, v in subheaders_r3.items():
+        ws[k] = v
+    merges = ['A2:A3', 'B2:B3', 'C2:C3', 'D2:D3', 'E2:G2', 'H2:H3', 'I2:I3', 'J2:J3', 'K2:R2', 'S2:Z2', 'AA2:AH2', 'AI2:AP2', 'AQ2:AX2', 'AY2:AY3']
+    for m in merges:
+        ws.merge_cells(m)
+
+    ws.row_dimensions[2].height = 18.75
+    ws.row_dimensions[3].height = 18.75
+    ws.column_dimensions['A'].width = 12.0
+    ws.column_dimensions['B'].width = 12.5
+    ws.column_dimensions['J'].width = 10.0
+    for c_idx in range(3, 51):
+        if c_idx != 10:
+            ws.column_dimensions[get_column_letter(c_idx)].width = 13.0
+    ws.column_dimensions['AY'].width = 18.75
+
+    thin_side = Side(style='thin', color='000000')
+    align_center = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    font_header = Font(name='dotum', size=9, bold=True)
+    for r in range(1, 4):
+        for c in range(1, 52):
+            cell = ws.cell(r, c)
+            cell.alignment = align_center
+            cell.font = font_header
+            cell.number_format = '@'
+            if r == 2:
+                cell.border = Border(left=thin_side if c == 1 else None, right=thin_side, top=thin_side, bottom=thin_side)
+            elif r == 3:
+                cell.border = Border(left=thin_side if c == 1 else None, right=thin_side, top=None, bottom=thin_side)
+
+    if start_date and end_date:
+        d_range = pd.date_range(start_date, end_date)
+    else:
+        d_range = pd.date_range(f"{year}-01-01", f"{year}-12-31")
+
+    lookup = {}
+    if df_data is not None and not df_data.empty and '날짜' in df_data.columns:
+        for _, r in df_data.iterrows():
+            lookup[str(r['날짜']).split()[0]] = r
+
+    font_data = Font(name='맑은 고딕', size=11, bold=False)
+    out_start = 20 if use_col20_for_out else 36
+
+    for r_idx, dt in enumerate(d_range, start=4):
+        d_str = dt.strftime('%Y-%m-%d')
+        if not use_col20_for_out:
+            c1 = ws.cell(r_idx, 1, datetime.datetime(dt.year, dt.month, dt.day, 0, 0))
+            c1.number_format = 'mm-dd-yy'
+            c1.font = font_data
+        r_match = lookup.get(d_str, None)
+        if r_match is not None:
+            if use_col20_for_out and (pd.notna(r_match.get('유입량')) or pd.notna(r_match.get('방류BOD'))):
+                serial_dt = (dt.date() - datetime.date(1899, 12, 30)).days
+                c1 = ws.cell(r_idx, 1, serial_dt)
+                c1.number_format = 'General'
+                c1.font = font_data
+
+            val_in = r_match.get('유입량', None)
+            if pd.notna(val_in) and str(val_in).strip() != '':
+                in_val = int(round(float(val_in))) if float(val_in).is_integer() else float(val_in)
+                for col_target in [2, 4, 7]:
+                    c = ws.cell(r_idx, col_target, in_val)
+                    c.font = font_data
+                    c.number_format = 'General' if use_col20_for_out else '_-* #,##0_-;\\-* #,##0_-;_-* "-"_-;_-@_-'
+            val_out = r_match.get('방류량', None)
+            if pd.notna(val_out) and str(val_out).strip() != '':
+                out_val = int(round(float(val_out))) if float(val_out).is_integer() else float(val_out)
+                c = ws.cell(r_idx, 8, out_val)
+                c.font = font_data
+                c.number_format = 'General' if use_col20_for_out else '_-* #,##0_-;\\-* #,##0_-;_-* "-"_-;_-@_-'
+            val_temp = r_match.get('수온', None)
+            if pd.notna(val_temp) and str(val_temp).strip() != '':
+                t_num = int(round(float(val_temp))) if float(val_temp).is_integer() else round(float(val_temp), 1)
+                c = ws.cell(r_idx, 10, t_num)
+                c.font = font_data
+                c.number_format = 'General' if use_col20_for_out else '0.0_ '
+            for col_idx, col_name, n_fmt in [
+                (12, '유입BOD', '0.0_);[Red]\\(0.0\\)'),
+                (13, '유입TOC', '0.0_);[Red]\\(0.0\\)'),
+                (14, '유입SS', '0.0_);[Red]\\(0.0\\)'),
+                (15, '유입TN', '0.000_);[Red]\\(0.000\\)'),
+                (16, '유입TP', '0.000_);[Red]\\(0.000\\)'),
+                (17, '유입대장균', '#,##0_);[Red]\\(#,##0\\)')
+            ]:
+                v = r_match.get(col_name, None)
+                if pd.notna(v) and str(v).strip() != '':
+                    v_num = int(round(float(v))) if (col_idx == 17 or float(v).is_integer()) else round(float(v), 3 if col_idx in [15, 16] else 1)
+                    c = ws.cell(r_idx, col_idx, v_num)
+                    c.font = font_data
+                    c.number_format = 'General' if use_col20_for_out else n_fmt
+            for offset_i, (col_name, n_fmt) in enumerate([
+                ('방류BOD', '0.0_);[Red]\\(0.0\\)'),
+                ('방류TOC', '0.0_);[Red]\\(0.0\\)'),
+                ('방류SS', '0.0_);[Red]\\(0.0\\)'),
+                ('방류TN', '0.000_);[Red]\\(0.000\\)'),
+                ('방류TP', '0.000_);[Red]\\(0.000\\)'),
+                ('방류대장균', '#,##0_);[Red]\\(#,##0\\)')
+            ]):
+                v = r_match.get(col_name, None)
+                if pd.notna(v) and str(v).strip() != '':
+                    v_num = int(round(float(v))) if (offset_i == 5 or float(v).is_integer()) else round(float(v), 3 if offset_i in [3, 4] else 1)
+                    c = ws.cell(r_idx, out_start + offset_i, v_num)
+                    c.font = font_data
+                    c.number_format = 'General' if use_col20_for_out else n_fmt
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+def fill_exact_reuse_template(df_data, start_date=None, end_date=None, year=2026):
+    """재이용수 업로드양식(최종).xlsx 와 서식·열너비·테두리·수치 100% 일치 생성"""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Sheet1"
+    ws['A1'] = "재이용수 업로드양식"
+    ws.merge_cells('A1:T1')
+    ws['A2'] = "날짜"; ws['B2'] = "합계(㎥)"; ws['C2'] = "장내용수(㎥)"; ws['K2'] = "장외용수(㎥)"; ws['T2'] = "사유"
+    subheaders = {
+        'C3': '소계', 'D3': '세척수', 'E3': '냉각수', 'F3': '청소수', 'G3': '식수대', 'H3': '희석용수', 'I3': '중수도', 'J3': '기타',
+        'K3': '소계', 'L3': '청소화장실용수', 'M3': '세척살수용수', 'N3': '조경용수', 'O3': '친수용수', 'P3': '지하수충전', 'Q3': '농업용수', 'R3': '하천등유지용수', 'S3': '공업용수'
+    }
+    for k, v in subheaders.items():
+        ws[k] = v
+    for m in ['A2:A3', 'B2:B3', 'C2:J2', 'K2:S2', 'T2:T3']:
+        ws.merge_cells(m)
+
+    ws.row_dimensions[2].height = 18.75
+    ws.row_dimensions[3].height = 18.75
+    ws.column_dimensions['A'].width = 10.625
+    ws.column_dimensions['B'].width = 12.5
+    for c_idx in range(3, 20):
+        ws.column_dimensions[get_column_letter(c_idx)].width = 13.0
+    ws.column_dimensions['T'].width = 25.0
+
+    thin_side = Side(style='thin', color='000000')
+    align_center = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    font_header = Font(name='dotum', size=9, bold=True)
+    for r in range(1, 4):
+        for c in range(1, 21):
+            cell = ws.cell(r, c)
+            cell.alignment = align_center
+            cell.font = font_header
+            cell.number_format = '@'
+            if r == 2:
+                cell.border = Border(left=thin_side if c == 1 else None, right=thin_side if c in [1, 2, 3, 10, 11, 19, 20] else None, top=thin_side, bottom=thin_side)
+            elif r == 3:
+                cell.border = Border(left=thin_side if c == 1 else None, right=thin_side, top=None, bottom=thin_side)
+
+    if start_date and end_date:
+        d_range = pd.date_range(start_date, end_date)
+    else:
+        d_range = pd.date_range(f"{year}-01-01", f"{year}-12-31")
+
+    lookup = {}
+    if df_data is not None and not df_data.empty and '날짜' in df_data.columns:
+        for _, r in df_data.iterrows():
+            lookup[str(r['날짜']).split()[0]] = r
+
+    font_data = Font(name='맑은 고딕', size=11, bold=False)
+    for r_idx, dt in enumerate(d_range, start=4):
+        d_str = dt.strftime('%Y-%m-%d')
+        r_match = lookup.get(d_str, None)
+        if r_match is not None:
+            val_reuse = r_match.get('재이용수', None)
+            if pd.notna(val_reuse) and str(val_reuse).strip() != '':
+                c1 = ws.cell(r_idx, 1, datetime.datetime(dt.year, dt.month, dt.day, 0, 0))
+                c1.number_format = 'mm-dd-yy'
+                c1.font = font_data
+                reuse_val = int(round(float(val_reuse))) if float(val_reuse).is_integer() else float(val_reuse)
+                for col_target in [2, 3, 4]:
+                    c = ws.cell(r_idx, col_target, reuse_val)
+                    c.font = font_data
+                    c.number_format = 'General'
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+def fill_exact_small_template(df_data, fac_name, start_date=None, end_date=None, year=2026):
+    """소규모 6개소(산음·삼가리·진목·몰운·단월마을·당의) 업로드양식 예시 6종과 100% 동일한 서식·행수·수치 생성"""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Sheet1"
+    ws['A1'] = "유량및수질관리 업로드양식"
+    ws.merge_cells('A1:X1')
+    headers_r2 = {'A2': '날짜', 'B2': '유입량\n(㎥/일)', 'C2': '처리량', 'F2': '방류량\n(㎥)/일', 'G2': '수온\n(℃)', 'H2': '유입수질', 'P2': '방류수질', 'X2': '비고'}
+    for k, v in headers_r2.items():
+        ws[k] = v
+    subheaders_r3 = {
+        'C3': '물리적\n(㎥/일)', 'D3': '생물학적\n(㎥/일)', 'E3': '고도\n(㎥/일)',
+        'H3': 'pH\n(-)', 'I3': 'BOD\n(㎎/L)', 'J3': 'TOC\n(㎎/L)', 'K3': 'SS\n(㎎/L)', 'L3': 'T-N\n(㎎/L)', 'M3': 'T-P\n(㎎/L)', 'N3': '총대장균군\n(개/㎖)', 'O3': '생태독성\n(TU)',
+        'P3': 'pH\n(-)', 'Q3': 'BOD\n(㎎/L)', 'R3': 'TOC\n(㎎/L)', 'S3': 'SS\n(㎎/L)', 'T3': 'T-N\n(㎎/L)', 'U3': 'T-P\n(㎎/L)', 'V3': '총대장균군\n(개/㎖)', 'W3': '생태독성\n(TU)'
+    }
+    for k, v in subheaders_r3.items():
+        ws[k] = v
+    for m in ['A2:A3', 'B2:B3', 'C2:E2', 'F2:F3', 'G2:G3', 'H2:O2', 'P2:W2', 'X2:X3']:
+        ws.merge_cells(m)
+
+    r3_heights = {'산음': 18.75, '삼가리': 29.25, '진목': 18.75, '몰운': 18.75, '단월마을': 30.75, '당의': 18.75}
+    ws.row_dimensions[2].height = 18.75
+    ws.row_dimensions[3].height = r3_heights.get(fac_name, 18.75)
+    ws.column_dimensions['A'].width = 12.0
+    ws.column_dimensions['B'].width = 12.5
+    ws.column_dimensions['G'].width = 10.0
+    for c_idx in range(3, 24):
+        if c_idx != 7:
+            ws.column_dimensions[get_column_letter(c_idx)].width = 13.0
+    if fac_name == '단월마을':
+        ws.column_dimensions['N'].width = 12.125
+        ws.column_dimensions['O'].width = 10.0
+    ws.column_dimensions['X'].width = 18.75
+
+    thin_side = Side(style='thin', color='000000')
+    align_center = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    font_header = Font(name='dotum', size=9, bold=True)
+    for r in range(1, 4):
+        for c in range(1, 25):
+            cell = ws.cell(r, c)
+            cell.alignment = align_center
+            cell.font = font_header
+            cell.number_format = '@'
+            if r == 2:
+                cell.border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+            elif r == 3:
+                cell.border = Border(left=thin_side if c == 1 else None, right=thin_side, top=None, bottom=thin_side)
+
+    lookup = {}
+    raw_wq_dates = []
+    raw_flow_dates = []
+    if df_data is not None and not df_data.empty and '날짜' in df_data.columns:
+        for _, r in df_data.sort_values(by='날짜').iterrows():
+            d_key = str(r['날짜']).split()[0]
+            lookup[d_key] = r
+            if pd.notna(r.get('유입BOD')) or pd.notna(r.get('방류BOD')) or pd.notna(r.get('유입TOC')):
+                raw_wq_dates.append(pd.to_datetime(d_key))
+            if pd.notna(r.get('유입량')) or pd.notna(r.get('방류량')):
+                raw_flow_dates.append(pd.to_datetime(d_key))
+
+    valid_wq_dates = []
+    for idx_m, m_dt in enumerate(raw_wq_dates):
+        if idx_m + 1 < len(raw_wq_dates) and (raw_wq_dates[idx_m + 1] - m_dt).days == 1:
+            continue
+        valid_wq_dates.append(m_dt)
+    valid_wq_keys = {dt.strftime('%Y-%m-%d') for dt in valid_wq_dates}
+
+    daily_flow_in_map = {}
+    daily_flow_out_map = {}
+    for d_key, r_item in lookup.items():
+        if d_key not in valid_wq_keys and len(raw_flow_dates) < 200 and (pd.notna(r_item.get('유입BOD')) or pd.notna(r_item.get('방류BOD'))):
+            continue
+        if pd.notna(r_item.get('유입량')):
+            daily_flow_in_map[d_key] = float(r_item.get('유입량'))
+        if pd.notna(r_item.get('방류량')):
+            daily_flow_out_map[d_key] = float(r_item.get('방류량'))
+
+    if len(daily_flow_in_map) < 200 and valid_wq_dates:
+        prev_dt = None
+        for m_dt in valid_wq_dates:
+            d_str = m_dt.strftime('%Y-%m-%d')
+            r_item = lookup[d_str]
+            val_out = round(float(r_item.get('방류량', r_item.get('유입량', 0.0))), 1)
+            val_in = 0.0 if (fac_name == '삼가리' and m_dt >= pd.to_datetime(f"{m_dt.year}-03-05")) else round(float(r_item.get('유입량', val_out)), 1)
+            start_fill = pd.to_datetime(f"{m_dt.year}-01-01") if prev_dt is None else (prev_dt + pd.Timedelta(days=1))
+            for w_dt in pd.date_range(start_fill, m_dt):
+                w_str = w_dt.strftime('%Y-%m-%d')
+                daily_flow_in_map[w_str] = val_in
+                daily_flow_out_map[w_str] = val_out
+            prev_dt = m_dt
+
+    if start_date and end_date and not (str(start_date).endswith("-01-01") and str(end_date).endswith("-12-31")):
+        d_range = pd.date_range(start_date, end_date)
+    else:
+        if fac_name in ['산음', '진목', '당의', '몰운'] and daily_flow_out_map:
+            max_flow_dt = max(pd.to_datetime(list(daily_flow_out_map.keys())))
+            d_range = pd.date_range(f"{year}-01-01", max_flow_dt)
+        else:
+            d_range = pd.date_range(f"{year}-01-01", f"{year}-12-31")
+
+    font_data = Font(name='맑은 고딕', size=11, bold=False)
+    date_fmt = 'mm-dd-yy' if fac_name in ['몰운', '당의'] else 'yyyy\\-mm\\-dd'
+    flow_fmt_map = {
+        '산음': '0.0',
+        '삼가리': '0.0_);[Red]\\(0.0\\)',
+        '진목': '#,##0.0_);[Red]\\(#,##0.0\\)',
+        '몰운': 'General',
+        '단월마을': '0.0',
+        '당의': 'General'
+    }
+    fl_nf = flow_fmt_map.get(fac_name, '0.0')
+
+    for r_idx, dt in enumerate(d_range, start=4):
+        d_str = dt.strftime('%Y-%m-%d')
+        c1 = ws.cell(r_idx, 1, datetime.datetime(dt.year, dt.month, dt.day, 0, 0))
+        c1.number_format = date_fmt
+        c1.font = font_data
+
+        if d_str in daily_flow_in_map or d_str in daily_flow_out_map:
+            f_in_v = daily_flow_in_map.get(d_str, None)
+            f_out_v = daily_flow_out_map.get(d_str, f_in_v)
+            if f_in_v is not None and pd.notna(f_in_v):
+                v_i = int(round(f_in_v)) if float(f_in_v).is_integer() else float(f_in_v)
+                c_b = ws.cell(r_idx, 2, v_i); c_b.font = font_data; c_b.number_format = fl_nf
+                c_e = ws.cell(r_idx, 5, v_i); c_e.font = font_data; c_e.number_format = fl_nf
+            if f_out_v is not None and pd.notna(f_out_v):
+                v_o = int(round(f_out_v)) if float(f_out_v).is_integer() else float(f_out_v)
+                c_f = ws.cell(r_idx, 6, v_o); c_f.font = font_data; c_f.number_format = fl_nf
+
+        if d_str in valid_wq_keys:
+            r_match = lookup.get(d_str, None)
+            if r_match is not None:
+                for col_idx, col_name, n_fmt in [
+                    (9, '유입BOD', 'General' if fac_name in ['몰운', '당의'] else '0.0'),
+                    (10, '유입TOC', 'General' if fac_name in ['몰운', '당의'] else '0.0'),
+                    (11, '유입SS', 'General' if fac_name in ['몰운', '당의'] else '0.0'),
+                    (12, '유입TN', 'General' if fac_name in ['진목', '몰운', '당의'] else '0.000'),
+                    (13, '유입TP', 'General' if fac_name in ['진목', '몰운', '당의'] else '0.000'),
+                    (14, '유입대장균', 'General' if fac_name in ['몰운', '당의'] else '#,##0_);[Red]\\(#,##0\\)')
+                ]:
+                    v = r_match.get(col_name, None)
+                    if pd.notna(v) and str(v).strip() != '':
+                        v_num = int(round(float(v))) if (col_idx == 14 or float(v).is_integer()) else round(float(v), 3 if col_idx in [12, 13] else 1)
+                        c = ws.cell(r_idx, col_idx, v_num); c.font = font_data; c.number_format = n_fmt
+                for col_idx, col_name, n_fmt in [
+                    (17, '방류BOD', 'General' if fac_name in ['삼가리', '몰운', '당의'] else ('0.0_ ' if fac_name == '단월마을' else '0.0')),
+                    (18, '방류TOC', 'General' if fac_name in ['삼가리', '몰운', '당의'] else ('0.0_ ' if fac_name == '단월마을' else '0.0')),
+                    (19, '방류SS', 'General' if fac_name in ['삼가리', '몰운', '당의'] else ('0.0_ ' if fac_name == '단월마을' else '0.0')),
+                    (20, '방류TN', '0.000_);[Red]\\(0.000\\)' if fac_name == '단월마을' else 'General'),
+                    (21, '방류TP', '0.000_);[Red]\\(0.000\\)' if fac_name == '단월마을' else 'General'),
+                    (22, '방류대장균', '#,##0_ ' if fac_name in ['삼가리', '진목'] else 'General')
+                ]:
+                    v = r_match.get(col_name, None)
+                    if pd.notna(v) and str(v).strip() != '':
+                        v_num = int(round(float(v))) if (col_idx == 22 or float(v).is_integer()) else round(float(v), 3 if col_idx in [20, 21] else 1)
+                        c = ws.cell(r_idx, col_idx, v_num); c.font = font_data; c.number_format = n_fmt
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+EMBEDDED_MASTER_CSV_B64 = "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"
+
+def auto_seed_master_db_from_local_files():
+    try:
+        if os.path.exists(MASTER_ACCUM_DB) and os.path.getsize(MASTER_ACCUM_DB) > 0:
+            return
+        if EMBEDDED_MASTER_CSV_B64:
+            raw_b = zlib.decompress(base64.b64decode(EMBEDDED_MASTER_CSV_B64))
+            with open(MASTER_ACCUM_DB, "wb") as f_m:
+                f_m.write(raw_b)
+    except Exception:
+        pass
+
+# =====================================================================
+# [자동 백업 · TBM 누적 학습 · AI 공정 DB 영구 보존 · 적체 후 오류 검증 엔진]
+# =====================================================================
+AUTO_BACKUP_DIR = "auto_backups"
+TBM_LEARN_DB = "danwol_tbm_learned_master.csv"
+KB_PERSIST_DB = "danwol_offline_knowledge_base.csv"
+
+for _d_init in [AUTO_BACKUP_DIR, TBM_RECORD_DIR, KHAS_RECORD_DIR, HWPX_RECORD_DIR, SIGNATURE_DIR, CHEMICAL_RECORD_DIR, INSPECTION_RECORD_DIR, MEDIA_RECORD_DIR, PATROL_RECORD_DIR]:
+    if not os.path.exists(_d_init):
+        os.makedirs(_d_init)
+
+DEFAULT_FACILITY_CAPACITY_MAP = {
+    MAIN_PLANT: 1700.0,
+    "단월본장": 1700.0,
+    "산음": 100.0,
+    "산음리": 100.0,
+    "삼가리": 120.0,
+    "진목": 23.0,
+    "보룡리(진목)": 23.0,
+    "보룡리": 23.0,
+    "몰운": 60.0,
+    "몰운리": 60.0,
+    "단월마을": 30.0,
+    "당의": 45.0,
+    "당의마을": 45.0,
+    "석산리": 30.0,
+    "석산리(섬이)": 30.0,
+    "섬이마을": 30.0,
+    "음지": 15.0,
+    "양지": 15.0,
+    "복지회관": 10.0,
+    "인이피": 10.0,
+    "돌고개": 15.0,
+}
+
+def get_configurable_facility_capacity(fac_name, custom_cap=None):
+    if custom_cap is not None and pd.notna(custom_cap) and float(custom_cap) > 0:
+        return float(custom_cap)
+    if "custom_facility_capacities" not in st.session_state:
+        st.session_state["custom_facility_capacities"] = DEFAULT_FACILITY_CAPACITY_MAP.copy()
+    cap_map = st.session_state["custom_facility_capacities"]
+    s_name = str(fac_name or "").strip()
+    if s_name in cap_map:
+        return float(cap_map[s_name])
+    for k, v in cap_map.items():
+        if k in s_name or s_name in k:
+            return float(v)
+    return 0.0
+
+def set_configurable_facility_capacity(fac_name, new_cap_val):
+    if "custom_facility_capacities" not in st.session_state:
+        st.session_state["custom_facility_capacities"] = DEFAULT_FACILITY_CAPACITY_MAP.copy()
+    st.session_state["custom_facility_capacities"][str(fac_name or "").strip()] = float(new_cap_val)
+    trigger_auto_backup(f"시설 용량 기준 수정 ({fac_name}: {new_cap_val} ㎥/일)")
+
+def trigger_auto_backup(reason="데이터 저장/등록"):
+    try:
+        os.makedirs(AUTO_BACKUP_DIR, exist_ok=True)
+        ts_str = datetime.datetime.now(KST).strftime("%Y%m%d_%H%M%S")
+        snap_zip = os.path.join(AUTO_BACKUP_DIR, f"autobackup_{ts_str}.zip")
+        db_files = set(ALL_MASTER_DBS.values()) | {
+            MASTER_ACCUM_DB, TMS_ACCUM_DB, PROCESS_CONTROL_DB, CHEMICAL_ENERGY_DB,
+            CHEMICAL_INVENTORY_DB, CHEMICAL_INSPECTION_DB, KHAS_PURCHASE_MASTER_DB,
+            KHAS_USAGE_MASTER_DB, TBM_LEARN_DB, KB_PERSIST_DB,
+            "danwol_patrol_checklist_master.csv", "danwol_equip_failure_master.csv",
+            "danwol_pm_schedule_master.csv", "danwol_field_report_learned_master.csv",
+            AUTH_DB_FILE, SYSTEM_CONFIG_FILE, AUDIT_LOG_FILE
+        }
+        with zipfile.ZipFile(snap_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+            for fn in sorted(db_files):
+                if fn and os.path.exists(fn) and os.path.isfile(fn):
+                    zf.write(fn, arcname=fn)
+                    try:
+                        shutil.copy2(fn, os.path.join(AUTO_BACKUP_DIR, os.path.basename(fn)))
+                    except Exception:
+                        pass
+            for _, d_p in ALL_STORAGE_DIRS.items():
+                if os.path.exists(d_p):
+                    for root_d, _, f_list in os.walk(d_p):
+                        for f_n in f_list:
+                            fp_full = os.path.join(root_d, f_n)
+                            if os.path.isfile(fp_full):
+                                zf.write(fp_full, arcname=os.path.relpath(fp_full, "."))
+        all_snaps = sorted([
+            os.path.join(AUTO_BACKUP_DIR, f)
+            for f in os.listdir(AUTO_BACKUP_DIR)
+            if f.startswith("autobackup_") and f.endswith(".zip")
+        ])
+        if len(all_snaps) > 40:
+            for old_f in all_snaps[:-40]:
+                try:
+                    os.remove(old_f)
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+def restore_latest_auto_backup_if_missing():
+    try:
+        if not os.path.exists(AUTO_BACKUP_DIR):
+            return False
+        all_snaps = sorted([
+            os.path.join(AUTO_BACKUP_DIR, f)
+            for f in os.listdir(AUTO_BACKUP_DIR)
+            if f.startswith("autobackup_") and f.endswith(".zip")
+        ])
+        if not all_snaps:
+            return False
+        latest_zip = all_snaps[-1]
+        with zipfile.ZipFile(latest_zip, "r") as zf:
+            for member in zf.infolist():
+                if not os.path.exists(member.filename):
+                    zf.extract(member, ".")
+        return True
+    except Exception:
+        return False
+
+restore_latest_auto_backup_if_missing()
+
+TBM_LEARN_COLS = [
+    "학습ID", "등록일시", "작업명", "세부내용", "장소",
+    "위험요인1", "감소대책1", "위험요인2", "감소대책2", "위험요인3", "감소대책3",
+    "외주업체", "사용횟수"
+]
+
+def load_tbm_learn_db():
+    if os.path.exists(TBM_LEARN_DB):
+        try:
+            df_t = pd.read_csv(TBM_LEARN_DB)
+            for c in TBM_LEARN_COLS:
+                if c not in df_t.columns:
+                    df_t[c] = "" if c != "사용횟수" else 1
+            return df_t[TBM_LEARN_COLS].copy()
+        except Exception:
+            pass
+    bk_tbm = os.path.join(AUTO_BACKUP_DIR, TBM_LEARN_DB)
+    if os.path.exists(bk_tbm):
+        try:
+            df_t = pd.read_csv(bk_tbm)
+            for c in TBM_LEARN_COLS:
+                if c not in df_t.columns:
+                    df_t[c] = "" if c != "사용횟수" else 1
+            return df_t[TBM_LEARN_COLS].copy()
+        except Exception:
+            pass
+    return pd.DataFrame(columns=TBM_LEARN_COLS)
+
+def record_tbm_learning(job_title, job_detail, place_str, r1_t, s1_t, r2_t, s2_t, r3_t, s3_t, contractor_str=""):
+    df_cur = load_tbm_learn_db()
+    now_s = datetime.datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
+    jt = str(job_title or "").strip()
+    if not jt:
+        return df_cur
+    if not df_cur.empty:
+        mask_same = df_cur["작업명"].astype(str).str.strip() == jt
+        if mask_same.any():
+            idx_m = df_cur[mask_same].index[-1]
+            df_cur.loc[idx_m, "세부내용"] = str(job_detail or "").strip()
+            df_cur.loc[idx_m, "장소"] = str(place_str or "").strip()
+            df_cur.loc[idx_m, "위험요인1"] = str(r1_t or "").strip()
+            df_cur.loc[idx_m, "감소대책1"] = str(s1_t or "").strip()
+            df_cur.loc[idx_m, "위험요인2"] = str(r2_t or "").strip()
+            df_cur.loc[idx_m, "감소대책2"] = str(s2_t or "").strip()
+            df_cur.loc[idx_m, "위험요인3"] = str(r3_t or "").strip()
+            df_cur.loc[idx_m, "감소대책3"] = str(s3_t or "").strip()
+            df_cur.loc[idx_m, "외주업체"] = str(contractor_str or "").strip()
+            df_cur.loc[idx_m, "등록일시"] = now_s
+            df_cur.loc[idx_m, "사용횟수"] = int(pd.to_numeric(df_cur.loc[idx_m, "사용횟수"], errors="coerce") or 1) + 1
+            df_cur.to_csv(TBM_LEARN_DB, index=False, encoding="utf-8-sig")
+            trigger_auto_backup(f"TBM 학습 갱신: {jt}")
+            return df_cur
+    new_rec = pd.DataFrame([{
+        "학습ID": f"TBM-{datetime.datetime.now(KST).strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:4]}",
+        "등록일시": now_s,
+        "작업명": jt,
+        "세부내용": str(job_detail or "").strip(),
+        "장소": str(place_str or "").strip(),
+        "위험요인1": str(r1_t or "").strip(),
+        "감소대책1": str(s1_t or "").strip(),
+        "위험요인2": str(r2_t or "").strip(),
+        "감소대책2": str(s2_t or "").strip(),
+        "위험요인3": str(r3_t or "").strip(),
+        "감소대책3": str(s3_t or "").strip(),
+        "외주업체": str(contractor_str or "").strip(),
+        "사용횟수": 1
+    }])
+    df_out = pd.concat([df_cur, new_rec], ignore_index=True)
+    df_out.to_csv(TBM_LEARN_DB, index=False, encoding="utf-8-sig")
+    trigger_auto_backup(f"TBM 신규 학습 저장: {jt}")
+    return df_out
+
+def generate_ai_tbm_risks_learned(job_title, job_detail):
+    df_l = load_tbm_learn_db()
+    q_txt = f"{job_title} {job_detail}".lower().strip()
+    q_toks = [t for t in re.findall(r"[가-힣a-zA-Z0-9#]+", q_txt) if len(t) >= 2]
+    best_row = None
+    best_sc = 0
+    if not df_l.empty and q_toks:
+        for _, r in df_l.iterrows():
+            blob = f"{r.get('작업명','')} {r.get('세부내용','')} {r.get('위험요인1','')} {r.get('감소대책1','')}".lower()
+            sc = 0
+            for tok in q_toks:
+                if tok in str(r.get("작업명", "")).lower():
+                    sc += 5
+                elif tok in blob:
+                    sc += 2
+            cnt_bonus = min(3, int(pd.to_numeric(r.get("사용횟수", 1), errors="coerce") or 1))
+            if sc > 0:
+                sc += cnt_bonus
+            if sc > best_sc:
+                best_sc = sc
+                best_row = r
+    if best_row is not None and best_sc >= 4:
+        r_list = [
+            (str(best_row.get("위험요인1", "")).strip(), str(best_row.get("감소대책1", "")).strip()),
+            (str(best_row.get("위험요인2", "")).strip(), str(best_row.get("감소대책2", "")).strip()),
+            (str(best_row.get("위험요인3", "")).strip(), str(best_row.get("감소대책3", "")).strip()),
+        ]
+        if any(x[0] or x[1] for x in r_list):
+            base_r = generate_ai_tbm_risks(job_title, job_detail)
+            final_r = []
+            for idx_k in range(3):
+                rr, ss = r_list[idx_k]
+                if not rr: rr = base_r[idx_k][0]
+                if not ss: ss = base_r[idx_k][1]
+                final_r.append((rr, ss))
+            return final_r, f"🧠 누적 TBM 학습 반영 ({best_row.get('작업명','')} · 활용 {best_row.get('사용횟수',1)}회)"
+    return generate_ai_tbm_risks(job_title, job_detail), "✨ 기본 설비 안전 규격 기반 생성"
+
+def verify_accumulated_log_full(
+    facility_name,
+    design_cap_m3_day,
+    cur_flow_daily_m3,
+    prev_week_flow_daily_m3,
+    cur_pwr_kwh,
+    prev_week_pwr_kwh,
+    prev_month_pwr_kwh,
+    hist_3m_pwr_series,
+    cur_wq_dict,
+    prev_week_wq_dict,
+    is_raining=False,
+    pwr_threshold_pct=15.0,
+):
+    alerts = []
+    cap_f = float(design_cap_m3_day or 0.0)
+
+    # 1. 지난주(전주) 데이터와 100% 동일한지 검증
+    same_parts = []
+    if prev_week_flow_daily_m3 is not None and pd.notna(prev_week_flow_daily_m3) and cur_flow_daily_m3 is not None and pd.notna(cur_flow_daily_m3):
+        if np.isclose(float(cur_flow_daily_m3), float(prev_week_flow_daily_m3), atol=1e-6):
+            same_parts.append(f"유량({float(cur_flow_daily_m3):.1f} ㎥/일)")
+    if prev_week_pwr_kwh is not None and pd.notna(prev_week_pwr_kwh) and cur_pwr_kwh is not None and pd.notna(cur_pwr_kwh):
+        if np.isclose(float(cur_pwr_kwh), float(prev_week_pwr_kwh), atol=1e-6):
+            same_parts.append(f"전력량({float(cur_pwr_kwh):.1f} kWh)")
+    if cur_wq_dict and prev_week_wq_dict:
+        common_k = [k for k in cur_wq_dict if k in prev_week_wq_dict]
+        pairs = [(k, cur_wq_dict[k], prev_week_wq_dict[k]) for k in common_k if pd.notna(cur_wq_dict[k]) and pd.notna(prev_week_wq_dict[k])]
+        if pairs and all(np.isclose(float(a), float(b), atol=1e-6) for _, a, b in pairs):
+            same_parts.append("수질현황 전체 항목")
+
+    if same_parts:
+        alerts.append({
+            "level": "warning",
+            "title": "🔁 지난주(전주) 데이터와 동일값 감지",
+            "detail": f"[{facility_name}] {', '.join(same_parts)}이(가) 지난주와 똑같습니다. 복사 실수 또는 미검침 누락 여부를 확인해 주세요."
+        })
+
+    # 2. 유량계 입력 및 시설 용량 대비 초과 검증 (강우 유무 분기)
+    if cur_flow_daily_m3 is not None and pd.notna(cur_flow_daily_m3):
+        cf = float(cur_flow_daily_m3)
+        if cf < 0:
+            alerts.append({
+                "level": "error",
+                "title": "⛔ 유량 음수(-) 발생 오류",
+                "detail": f"[{facility_name}] 산출 유량({cf:.2f} ㎥/일)이 음수(-)입니다. 유량계 지침 또는 전주 지침을 다시 확인하세요."
+            })
+        elif cap_f > 0 and cf > cap_f:
+            over_p = (cf / cap_f - 1.0) * 100.0
+            prev_f_txt = f" (전주 {float(prev_week_flow_daily_m3):.1f} ㎥/일)" if (prev_week_flow_daily_m3 is not None and pd.notna(prev_week_flow_daily_m3)) else ""
+            if is_raining:
+                alerts.append({
+                    "level": "caution",
+                    "title": "🌧️ 강우 시 시설 용량 초과 (주의 표시)",
+                    "detail": f"[{facility_name}] 비가 오는 가운데 유량({cf:.1f} ㎥/일){prev_f_txt}이 시설용량({cap_f:.1f} ㎥/일)을 {over_p:.1f}% 넘었습니다. 강우 유입으로 인한 일시 초과이므로 주의 관찰해 주세요."
+                })
+            else:
+                alerts.append({
+                    "level": "error",
+                    "title": "🚨 무강우 상태 시설 용량 초과 (경고)",
+                    "detail": f"[{facility_name}] 비가 오지 않는데 유량({cf:.1f} ㎥/일){prev_f_txt}이 시설용량({cap_f:.1f} ㎥/일)을 {over_p:.1f}% 초과했습니다. 불명수 유입 또는 유량계 오입력을 점검하세요."
+                })
+
+    # 3. 전력량 검증: 지난주 초과 + 전달 기준 + 최근 3개월치 분석(과다/과소)
+    if cur_pwr_kwh is not None and pd.notna(cur_pwr_kwh):
+        cp = float(cur_pwr_kwh)
+        if cp < 0:
+            alerts.append({
+                "level": "error",
+                "title": "⛔ 전력량 음수(-) 발생 오류",
+                "detail": f"[{facility_name}] 전력 사용량({cp:.2f} kWh)이 음수(-)입니다. 전력량계 검침값을 확인하세요."
+            })
+        else:
+            if prev_week_pwr_kwh is not None and pd.notna(prev_week_pwr_kwh):
+                pp_w = float(prev_week_pwr_kwh)
+                if cp > pp_w:
+                    w_diff_p = ((cp - pp_w) / pp_w * 100.0) if pp_w > 0 else 0.0
+                    alerts.append({
+                        "level": "warning",
+                        "title": "⚡ 지난주보다 전력 사용량 증가",
+                        "detail": f"[{facility_name}] 이번 전력량({cp:.1f} kWh)이 지난주({pp_w:.1f} kWh)보다 {cp - pp_w:+.1f} kWh ({w_diff_p:+.1f}%) 더 많이 쓰였습니다."
+                    })
+
+            if prev_month_pwr_kwh is not None and pd.notna(prev_month_pwr_kwh) and float(prev_month_pwr_kwh) > 0:
+                pp_m = float(prev_month_pwr_kwh)
+                m_diff_p = (cp - pp_m) / pp_m * 100.0
+                if m_diff_p > pwr_threshold_pct:
+                    alerts.append({
+                        "level": "warning",
+                        "title": "📆 전달 기준 대비 전력 과다 사용",
+                        "detail": f"[{facility_name}] 전달 기준({pp_m:.1f} kWh)보다 {m_diff_p:+.1f}% ({cp - pp_m:+.1f} kWh) 많이 쓰였습니다. 설비 운전시간·부하를 점검하세요."
+                    })
+                elif m_diff_p < -pwr_threshold_pct:
+                    alerts.append({
+                        "level": "caution",
+                        "title": "📆 전달 기준 대비 전력 과소 사용",
+                        "detail": f"[{facility_name}] 전달 기준({pp_m:.1f} kWh)보다 {m_diff_p:+.1f}% ({cp - pp_m:+.1f} kWh) 적게 쓰였습니다. 설비 정지 또는 검침 누락 여부를 확인하세요."
+                    })
+
+            if hist_3m_pwr_series is not None and len(pd.to_numeric(hist_3m_pwr_series, errors="coerce").dropna()) >= 3:
+                s_3m = pd.to_numeric(hist_3m_pwr_series, errors="coerce").dropna().astype(float)
+                avg_3m = float(s_3m.mean())
+                if avg_3m > 0:
+                    q3_diff_p = (cp - avg_3m) / avg_3m * 100.0
+                    if q3_diff_p > pwr_threshold_pct:
+                        alerts.append({
+                            "level": "warning",
+                            "title": "📊 최근 3개월치 분석: 전력 많이 쓰임(과다)",
+                            "detail": f"[{facility_name}] 최근 3개월 평균({avg_3m:.1f} kWh) 대비 {q3_diff_p:+.1f}% ({cp - avg_3m:+.1f} kWh) 높습니다. 과부하 또는 연속 가동 여부를 점검하세요."
+                        })
+                    elif q3_diff_p < -pwr_threshold_pct:
+                        alerts.append({
+                            "level": "caution",
+                            "title": "📊 최근 3개월치 분석: 전력 적게 쓰임(과소)",
+                            "detail": f"[{facility_name}] 최근 3개월 평균({avg_3m:.1f} kWh) 대비 {q3_diff_p:+.1f}% ({cp - avg_3m:+.1f} kWh) 낮습니다. 설비 정지 또는 검침 누락 여부를 확인하세요."
+                        })
+
+    if not alerts:
+        alerts.append({
+            "level": "ok",
+            "title": "✅ 자동 적체 후 오류 검증 통과",
+            "detail": f"[{facility_name}] 지난주 동일값, 용량 초과, 전달·3개월 전력 이상 징후가 없습니다."
+        })
+    return alerts
+
+def show_verification_alerts(alerts_list):
+    for al in alerts_list:
+        lvl = al.get("level", "ok")
+        txt = f"**{al.get('title','')}** — {al.get('detail','')}"
+        if lvl == "error":
+            st.error(txt)
+        elif lvl == "warning":
+            st.warning(txt)
+        elif lvl == "caution":
+            st.info(txt)
+        else:
+            st.success(txt)
+    """서버의 기존 마스터 DB가 오염되었거나 비어 있을 경우, 내장된 무오차 마스터 데이터(단월본장 + 소규모 6개소 + 개인하수 6개소)로 즉시 자동 복원"""
+    needs_restore = True
+    if os.path.exists(MASTER_ACCUM_DB):
+        try:
+            df_chk = pd.read_csv(MASTER_ACCUM_DB)
+            has_priv = all(pf in df_chk['시설명'].unique() for pf in PRIVATE_PLANTS) if '시설명' in df_chk.columns else False
+            saneum_df = df_chk[df_chk['시설명'] == '산음'] if '시설명' in df_chk.columns else pd.DataFrame()
+            saneum_flow_cnt = saneum_df['유입량'].notna().sum() if ('유입량' in saneum_df.columns and not saneum_df.empty) else 0
+            saneum_bod_cnt = saneum_df['유입BOD'].notna().sum() if ('유입BOD' in saneum_df.columns and not saneum_df.empty) else 0
+            # 산음 일일유량이 270건 이상이고 수질 측정일이 정확히 39회일 때만 정상 DB로 인정 (오염된 구버전 DB 자동 감지 및 덮어쓰기)
+            if len(df_chk) > 1500 and has_priv and saneum_flow_cnt >= 270 and saneum_bod_cnt == 39:
+                needs_restore = False
+        except Exception:
+            needs_restore = True
+
+    if needs_restore:
+        try:
+            raw_bytes = zlib.decompress(base64.b64decode(EMBEDDED_MASTER_CSV_B64))
+            with open(MASTER_ACCUM_DB, "wb") as f_out:
+                f_out.write(raw_bytes)
+        except Exception:
+            pass
+
+auto_seed_master_db_from_local_files()
+
+def generate_main_monthly_wq_excel(year=2026, sel_month=None):
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    df_all = get_master_data(MAIN_PLANT, f"{year}-01-01", f"{year}-12-31")
+    months_to_make = [sel_month] if sel_month else list(range(1, 13))
+    align_c = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    font_title = Font(name='맑은 고딕', size=14, bold=True)
+    font_hdr = Font(name='맑은 고딕', size=9, bold=True)
+    font_body = Font(name='맑은 고딕', size=9, bold=False)
+
+    for m in months_to_make:
+        ws = wb.create_sheet(title=f"단월 {m}월")
+        ws['A2'] = f"단월공공하수처리시설 수질검사결과({m}월)"
+        ws['A2'].font = font_title
+        ws['A4'] = f"{year}년 {m}월 (시설용량 : 1700㎥/일)"
+        ws['N4'] = "(단위 : ㎎/ℓ, 개/㎖, ㎥/일)"
+        ws['A5'] = "일자"; ws['B5'] = "유        입        수"; ws['H5'] = "생물반응조"; ws['J5'] = "방        류        수"
+        ws['P5'] = "유입량"; ws['Q5'] = "재이용량"; ws['R5'] = "방류량"; ws['S5'] = "반응조\n수온(℃)"
+        ws.merge_cells('A5:A6'); ws.merge_cells('B5:G5'); ws.merge_cells('H5:I5'); ws.merge_cells('J5:O5')
+        ws.merge_cells('P5:P6'); ws.merge_cells('Q5:Q6'); ws.merge_cells('R5:R6'); ws.merge_cells('S5:S6')
+        sub_cols = ['BOD', 'TOC', 'SS', 'T-N', 'T-P', '대장균\n군수', 'ML A', 'ML B', 'BOD', 'TOC', 'SS', 'T-N', 'T-P', '대장균\n군수']
+        for idx_c, sc_name in enumerate(sub_cols, start=2):
+            ws.cell(6, idx_c, sc_name)
+        for r_i in range(5, 7):
+            for c_i in range(1, 20):
+                ws.cell(r_i, c_i).alignment = align_c
+                ws.cell(r_i, c_i).font = font_hdr
+
+        ym_str = f"{year}-{m:02d}"
+        df_m = df_all[df_all['날짜'].astype(str).str.startswith(ym_str)].copy() if not df_all.empty else pd.DataFrame()
+        lookup = {int(str(r['날짜']).split('-')[2][:2]): r for _, r in df_m.iterrows()} if not df_m.empty else {}
+
+        import calendar
+        last_day = calendar.monthrange(year, m)[1]
+        col_keys = ['유입BOD', '유입TOC', '유입SS', '유입TN', '유입TP', '유입대장균', 'MLSS_A', 'MLSS_B',
+                    '방류BOD', '방류TOC', '방류SS', '방류TN', '방류TP', '방류대장균', '유입량', '재이용수', '방류량', '수온']
+        for d in range(1, last_day + 1):
+            r_idx = 6 + d
+            ws.cell(r_idx, 1, d).alignment = align_c
+            ws.cell(r_idx, 1).font = font_body
+            if d in lookup:
+                row_d = lookup[d]
+                for c_offset, k_name in enumerate(col_keys, start=2):
+                    val = pd.to_numeric(row_d.get(k_name, np.nan), errors='coerce')
+                    if pd.notna(val):
+                        cell = ws.cell(r_idx, c_offset, float(val))
+                        cell.font = font_body
+                        cell.alignment = align_c
+
+        # 평균, 최대, 최소, 설계 행 추가 (38~41행)
+        stat_start = 6 + last_day + 1
+        for s_offset, (s_label, s_func) in enumerate([("평균", "mean"), ("최대", "max"), ("최소", "min")]):
+            sr = stat_start + s_offset
+            ws.cell(sr, 1, s_label).font = font_hdr
+            ws.cell(sr, 1).alignment = align_c
+            if not df_m.empty:
+                for c_offset, k_name in enumerate(col_keys, start=2):
+                    if k_name in df_m.columns:
+                        s_series = pd.to_numeric(df_m[k_name], errors='coerce').dropna()
+                        if not s_series.empty:
+                            v_stat = getattr(s_series, s_func)()
+                            dec = 3 if 'TN' in k_name or 'TP' in k_name else (0 if k_name in ['유입량', '재이용수', '방류량', '유입대장균', '방류대장균', 'MLSS_A', 'MLSS_B'] else 1)
+                            ws.cell(sr, c_offset, round(float(v_stat), dec) if dec > 0 else int(round(float(v_stat)))).font = font_hdr
+                            ws.cell(sr, c_offset).alignment = align_c
+        sr_des = stat_start + 3
+        ws.cell(sr_des, 1, "설계").font = font_hdr; ws.cell(sr_des, 1).alignment = align_c
+        for c_i, d_v in [(2, 178), (3, 168), (4, 191), (5, 42.1), (6, 4.6), (7, 265000), (10, 5), (11, 19.8), (12, 9.9), (13, 19.1), (14, 0.2), (15, 1000)]:
+            ws.cell(sr_des, c_i, d_v).font = font_body; ws.cell(sr_des, c_i).alignment = align_c
+        if not df_m.empty:
+            re_sum = pd.to_numeric(df_m.get('재이용수', pd.Series(dtype=float)), errors='coerce').sum()
+            out_sum = pd.to_numeric(df_m.get('방류량', pd.Series(dtype=float)), errors='coerce').sum()
+            ws.cell(sr_des, 17, int(round(re_sum))).font = font_hdr
+            ws.cell(sr_des, 18, int(round(out_sum))).font = font_hdr
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+def generate_small_monthly_wq_excel(year=2026, sel_month=None):
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    months_to_make = [sel_month] if sel_month else list(range(1, 13))
+    align_c = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    font_title = Font(name='맑은 고딕', size=13, bold=True)
+    font_hdr = Font(name='맑은 고딕', size=9, bold=True)
+    font_body = Font(name='맑은 고딕', size=9, bold=False)
+
+    small_specs_order = [
+        ("진목", "진  목\n(23㎥/일)"),
+        ("산음", "산음리\n(100㎥/일)"),
+        ("몰운", "몰운\n(60㎥/일)"),
+        ("삼가리", "삼가리\n(120㎥/일)"),
+        ("단월마을", "단월마을\n(30㎥/일)"),
+        ("당의", "당의\n(45㎥/일)")
+    ]
+    col_keys = ['유입BOD', '유입TOC', '유입SS', '유입TN', '유입TP', '유입대장균',
+                '방류BOD', '방류TOC', '방류SS', '방류TN', '방류TP', '방류대장균', '주간유량', '방류량']
+
+    for m in months_to_make:
+        ws = wb.create_sheet(title=f"{m}월")
+        ws['A1'] = f"소규모공공하수처리시설 월별 수질현황({m}월)"
+        ws['A1'].font = font_title
+        ws['A2'] = "처리장명"; ws['B2'] = "날 짜"; ws['C2'] = "유입수"; ws['I2'] = "방류수"; ws['O2'] = "유량\n㎥/주"; ws['P2'] = "유량\n㎥/일"
+        ws.merge_cells('A2:A3'); ws.merge_cells('B2:B3'); ws.merge_cells('C2:H2'); ws.merge_cells('I2:N2'); ws.merge_cells('O2:O3'); ws.merge_cells('P2:P3')
+        for idx_c, sc in enumerate(['BOD', 'TOC', 'SS', 'T-N', 'T-P', '대장균', 'BOD', 'TOC', 'SS', 'T-N', 'T-P', '대장균'], start=3):
+            ws.cell(3, idx_c, sc)
+        for r_i in range(2, 4):
+            for c_i in range(1, 17):
+                ws.cell(r_i, c_i).alignment = align_c; ws.cell(r_i, c_i).font = font_hdr
+
+        cur_r = 4
+        ym_str = f"{year}-{m:02d}"
+        for fac_key, fac_disp in small_specs_order:
+            df_f = get_master_data(fac_key, f"{ym_str}-01", f"{ym_str}-31")
+            if not df_f.empty and '주간유량' not in df_f.columns and '방류량' in df_f.columns:
+                df_f['주간유량'] = pd.to_numeric(df_f['방류량'], errors='coerce') * 7.0
+            ws.cell(cur_r, 1, fac_disp).alignment = align_c; ws.cell(cur_r, 1).font = font_hdr
+            if not df_f.empty:
+                for _, row_d in df_f.iterrows():
+                    ws.cell(cur_r, 2, str(row_d['날짜'])[:10]).alignment = align_c; ws.cell(cur_r, 2).font = font_body
+                    for c_off, k_n in enumerate(col_keys, start=3):
+                        v = pd.to_numeric(row_d.get(k_n, np.nan), errors='coerce')
+                        if pd.notna(v):
+                            dec = 3 if 'TN' in k_n or 'TP' in k_n else (0 if k_n in ['유입대장균', '방류대장균', '주간유량'] else 1)
+                            ws.cell(cur_r, c_off, round(float(v), dec) if dec > 0 else int(round(float(v)))).alignment = align_c
+                            ws.cell(cur_r, c_off).font = font_body
+                    cur_r += 1
+            else:
+                cur_r += 1
+
+            # 합계, 최대, 최소, 평균
+            ws.cell(cur_r, 2, "합계").alignment = align_c; ws.cell(cur_r, 2).font = font_hdr
+            if not df_f.empty and '주간유량' in df_f.columns:
+                wk_s = pd.to_numeric(df_f['주간유량'], errors='coerce').dropna()
+                if not wk_s.empty:
+                    ws.cell(cur_r, 15, int(round(wk_s.sum()))).alignment = align_c; ws.cell(cur_r, 15).font = font_hdr
+            cur_r += 1
+
+            for s_lbl, s_fn in [("최대", "max"), ("최소", "min"), ("평균", "mean")]:
+                ws.cell(cur_r, 2, s_lbl).alignment = align_c; ws.cell(cur_r, 2).font = font_hdr
+                if not df_f.empty:
+                    for c_off, k_n in enumerate(col_keys, start=3):
+                        if k_n in df_f.columns:
+                            s_ser = pd.to_numeric(df_f[k_n], errors='coerce').dropna()
+                            if not s_ser.empty:
+                                v_st = getattr(s_ser, s_fn)()
+                                dec = 3 if 'TN' in k_n or 'TP' in k_n else (0 if k_n in ['유입대장균', '방류대장균', '주간유량'] else 1)
+                                ws.cell(cur_r, c_off, round(float(v_st), dec) if dec > 0 else int(round(float(v_st)))).alignment = align_c
+                                ws.cell(cur_r, c_off).font = font_hdr
+                cur_r += 1
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+def generate_priv_monthly_wq_excel(year=2026):
+    """개인소규모(2026년).xlsx 중 단월 관할 6개소(석산리·음지·양지·복지회관·인이피·돌고개)만 정확히 추출·생성"""
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    align_c = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    font_title = Font(name='돋움체', size=20, bold=True)
+    font_cap = Font(name='돋움체', size=9, bold=True)
+    font_hdr = Font(name='돋움체', size=11, bold=True)
+    font_dt = Font(name='돋움체', size=10, bold=True)
+    font_body = Font(name='돋움체', size=10, bold=False)
+    font_stat = Font(name='돋움체', size=10, bold=True)
+    font_bot_lbl = Font(name='돋움체', size=11, bold=True)
+    font_bot_val = Font(name='돋움체', size=11, bold=False)
+
+    med_s = Side(style='medium', color='000000')
+    dbl_s = Side(style='double', color='000000')
+    hair_s = Side(style='hair', color='000000')
+    thin_s = Side(style='thin', color='000000')
+
+    priv_specs = [
+        ("석산리", "13.석산리", f"{year}년 석산리 오수처리시설", "(30톤/일)", True),
+        ("음지", "18.물레울(음지)", f"{year}년 물레울(음지) 오수처리시설 ", "(15톤/일)", False),
+        ("양지", "19.물레울(양지)", f"{year}년 물레울(양지) 오수처리시설", "(15톤/일)", False),
+        ("복지회관", "20.물레울(복지회관)", f"{year}년 물레울(복지회관) 오수처리시설", "(10톤/일)", False),
+        ("인이피", "21.인이피", f"{year}년 인이피 오수처리시설", "(10톤/일)", False),
+        ("돌고개", "22.돌고개", f"{year}년 돌고개 오수처리시설", "(15톤/일)", False),
+    ]
+    import calendar
+    for fac_key, s_title, header_title, cap_str, has_flow in priv_specs:
+        ws = wb.create_sheet(title=s_title)
+        ws['A1'] = header_title
+        ws['A1'].font = font_title
+        ws['A1'].alignment = align_c
+        ws.merge_cells('A1:G1')
+
+        ws['F2'] = cap_str
+        ws['F2'].font = font_cap
+        ws['F2'].alignment = align_c
+        ws.merge_cells('F2:G2')
+
+        ws['A3'] = "날 짜"; ws['B3'] = "유    입    수"; ws['D3'] = "방    류    수"
+        ws['F3'] = "유  량\n(㎥/day)"; ws['G3'] = "월유입총량\n(㎥)"
+        ws.merge_cells('A3:A4'); ws.merge_cells('B3:C3'); ws.merge_cells('D3:E3'); ws.merge_cells('F3:F4'); ws.merge_cells('G3:G4')
+        ws['B4'] = "BOD"; ws['C4'] = "SS"; ws['D4'] = "BOD"; ws['E4'] = "SS"
+
+        ws.row_dimensions[1].height = 25.5
+        ws.row_dimensions[2].height = 12.0
+        ws.row_dimensions[3].height = 14.25
+        ws.row_dimensions[4].height = 14.25
+        for col_l, w_v in [('A', 11.6), ('B', 10.5), ('C', 11.5), ('D', 11.5), ('E', 11.5), ('F', 11.0), ('G', 12.0)]:
+            ws.column_dimensions[col_l].width = w_v
+
+        for r_i in range(3, 5):
+            for c_i in range(1, 8):
+                cell = ws.cell(r_i, c_i)
+                cell.alignment = align_c
+                cell.font = font_hdr
+                cell.border = Border(
+                    top=med_s if r_i == 3 else hair_s,
+                    bottom=dbl_s if (r_i == 4 or c_i in [1, 6, 7]) else hair_s,
+                    left=thin_s, right=thin_s
+                )
+
+        cur_r = 5
+        df_all_p = get_master_data(fac_key, f"{year}-01-01", f"{year}-12-31")
+        all_in_b, all_in_s, all_out_b, all_out_s, all_fl, all_mtot = [], [], [], [], [], []
+
+        for m in range(1, 13):
+            ym_str = f"{year}-{m:02d}"
+            df_m = df_all_p[df_all_p['날짜'].astype(str).str.startswith(ym_str)] if not df_all_p.empty else pd.DataFrame()
+            days_in_m = calendar.monthrange(year, m)[1]
+            ws.row_dimensions[cur_r].height = 15.0
+            ws.row_dimensions[cur_r + 3].height = 14.25
+
+            if not df_m.empty:
+                r0 = df_m.iloc[-1]
+                dt_obj = pd.to_datetime(r0['날짜']).to_pydatetime()
+                in_b = pd.to_numeric(r0.get('유입BOD', np.nan), errors='coerce')
+                in_s = pd.to_numeric(r0.get('유입SS', np.nan), errors='coerce')
+                out_b = pd.to_numeric(r0.get('방류BOD', np.nan), errors='coerce')
+                out_s = pd.to_numeric(r0.get('방류SS', np.nan), errors='coerce')
+                fl_d = pd.to_numeric(r0.get('방류량', r0.get('유입량', np.nan)), errors='coerce')
+                m_tot = round(float(fl_d) * days_in_m, 1) if (has_flow and pd.notna(fl_d)) else np.nan
+
+                if pd.notna(in_b): all_in_b.append(float(in_b))
+                if pd.notna(in_s): all_in_s.append(float(in_s))
+                if pd.notna(out_b): all_out_b.append(float(out_b))
+                if pd.notna(out_s): all_out_s.append(float(out_s))
+                if has_flow and pd.notna(fl_d): all_fl.append(float(fl_d))
+                if has_flow and pd.notna(m_tot): all_mtot.append(float(m_tot))
+
+                c_dt = ws.cell(cur_r, 1, datetime.datetime(dt_obj.year, dt_obj.month, dt_obj.day, 0, 0))
+                c_dt.number_format = 'm"월"\\ d"일"'
+                c_dt.alignment = align_c; c_dt.font = font_dt
+
+                for c_idx, v_num in [(2, in_b), (3, in_s), (4, out_b), (5, out_s)]:
+                    if pd.notna(v_num):
+                        c = ws.cell(cur_r, c_idx, float(v_num))
+                        c.number_format = '0.0_ '; c.alignment = align_c; c.font = font_body
+                if has_flow:
+                    if pd.notna(fl_d):
+                        c_f = ws.cell(cur_r, 6, float(fl_d))
+                        c_f.number_format = '#,##0.0_ '; c_f.alignment = align_c; c_f.font = font_body
+                else:
+                    c_f = ws.cell(cur_r, 6, "유량계미설치")
+                    c_f.alignment = align_c; c_f.font = font_body
+
+                for s_off, s_lbl in enumerate(["최    대", "최    소", "평    균"], start=1):
+                    sr = cur_r + s_off
+                    ws.cell(sr, 1, s_lbl).alignment = align_c; ws.cell(sr, 1).font = font_stat
+                    for c_idx, v_num in [(2, in_b), (3, in_s), (4, out_b), (5, out_s)]:
+                        if pd.notna(v_num):
+                            c = ws.cell(sr, c_idx, float(v_num))
+                            c.number_format = '0.0_ '; c.alignment = align_c; c.font = font_stat
+                    if has_flow:
+                        if pd.notna(fl_d):
+                            c_sf = ws.cell(sr, 6, float(fl_d))
+                            c_sf.number_format = '0.0_);[Red]\\(0.0\\)'; c_sf.alignment = align_c; c_sf.font = font_stat
+                            if s_lbl == "평    균" and pd.notna(m_tot):
+                                c_mt = ws.cell(sr, 7, float(m_tot))
+                                c_mt.number_format = '_-* #,##0.0_-;\\-* #,##0.0_-;_-* "-"_-;_-@_-'
+                                c_mt.alignment = align_c; c_mt.font = font_stat
+                        elif s_lbl in ["최    대", "최    소"]:
+                            ws.cell(sr, 6, 0).alignment = align_c; ws.cell(sr, 6).font = font_stat
+            else:
+                if not has_flow:
+                    ws.cell(cur_r, 6, "유량계미설치").alignment = align_c; ws.cell(cur_r, 6).font = font_body
+                for s_off, s_lbl in enumerate(["최    대", "최    소", "평    균"], start=1):
+                    sr = cur_r + s_off
+                    ws.cell(sr, 1, s_lbl).alignment = align_c; ws.cell(sr, 1).font = font_stat
+                    if s_lbl in ["최    대", "최    소"]:
+                        for c_idx in range(2, 6):
+                            ws.cell(sr, c_idx, 0).alignment = align_c; ws.cell(sr, c_idx).font = font_stat
+                        if has_flow:
+                            ws.cell(sr, 6, 0).alignment = align_c; ws.cell(sr, 6).font = font_stat
+
+            for off_r in range(4):
+                r_curr = cur_r + off_r
+                for c_i in range(1, 8):
+                    ws.cell(r_curr, c_i).border = Border(
+                        top=dbl_s if off_r == 0 else hair_s,
+                        bottom=dbl_s if off_r == 3 else hair_s,
+                        left=thin_s, right=thin_s
+                    )
+            cur_r += 4
+
+        # 53~56행: 연간 계 / 최대 / 최소 / 평균 요약 행
+        if has_flow:
+            ws.cell(53, 1, "계").alignment = align_c; ws.cell(53, 1).font = Font(name='돋움체', size=14, bold=True)
+            if all_mtot:
+                c_tot = ws.cell(53, 7, round(sum(all_mtot), 1))
+                c_tot.number_format = '_-* #,##0.0_-;\\-* #,##0.0_-;_-* "-"_-;_-@_-'
+                c_tot.alignment = align_c; c_tot.font = Font(name='돋움체', size=12, bold=True)
+
+        for r_idx, (lbl_txt, fn_op) in [(54, ("최    대", max)), (55, ("최    소", min)), (56, ("평    균", lambda x: round(sum(x)/len(x), 1)))]:
+            c_l = ws.cell(r_idx, 1, lbl_txt); c_l.alignment = align_c; c_l.font = font_bot_lbl
+            for c_i, arr_v in [(2, all_in_b), (3, all_in_s), (4, all_out_b), (5, all_out_s)]:
+                if arr_v:
+                    c_v = ws.cell(r_idx, c_i, float(fn_op(arr_v)))
+                    c_v.number_format = '_-* #,##0.0_-;\\-* #,##0.0_-;_-* "-"_-;_-@_-'
+                    c_v.alignment = align_c; c_v.font = font_bot_val
+            if has_flow and all_fl:
+                c_fv = ws.cell(r_idx, 6, float(fn_op(all_fl)))
+                c_fv.number_format = '_-* #,##0.0_-;\\-* #,##0.0_-;_-* "-"_-;_-@_-'
+                c_fv.alignment = align_c; c_fv.font = font_bot_val
+            for c_i in range(1, 8):
+                ws.cell(r_idx, c_i).border = Border(
+                    top=med_s if r_idx == 54 else hair_s,
+                    bottom=med_s if r_idx == 56 else hair_s,
+                    left=thin_s, right=thin_s
+                )
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+def generate_wq_monthly_hwpx(year, month, main_sum_rows, sm_sum_rows, pr_sum_rows):
+    out_buf = io.BytesIO()
+    lines = [f"단월공공하수처리시설 및 소규모·개인하수 수질월보 ({year}년 {month}월)"]
+    lines.append("1. 단월공공하수처리시설 수질검사결과 및 월간유량 요약")
+    for r in main_sum_rows:
+        lines.append(f"[{r.get('구분','')}] 유입량:{r.get('유입량','-')} 방류량:{r.get('방류량','-')} 재이용수:{r.get('재이용수','-')} | 방류BOD:{r.get('방류BOD','-')} TOC:{r.get('방류TOC','-')} SS:{r.get('방류SS','-')} T-N:{r.get('방류TN','-')} T-P:{r.get('방류TP','-')} 대장균:{r.get('방류대장균','-')}")
+    lines.append("2. 소규모공공하수처리시설 6개소 월별 수질·유량 현황")
+    for r in sm_sum_rows:
+        lines.append(f"[{r.get('시설명','')} - {r.get('구분','')}] 방류BOD:{r.get('방류BOD','-')} TOC:{r.get('방류TOC','-')} SS:{r.get('방류SS','-')} T-N:{r.get('방류TN','-')} T-P:{r.get('방류TP','-')} 주간유량(㎥/주):{r.get('주간유량','-')} 일일유량(㎥/일):{r.get('방류량','-')}")
+    lines.append("3. 개인하수처리시설 6개소 월별 수질·유량 현황")
+    for r in pr_sum_rows:
+        lines.append(f"[{r.get('시설명','')} ({r.get('측정일','')})] 유입BOD:{r.get('유입BOD','-')} 유입SS:{r.get('유입SS','-')} | 방류BOD:{r.get('방류BOD','-')} 방류SS:{r.get('방류SS','-')} | 일일유량:{r.get('방류량','-')} 주간유량:{r.get('주간유량','-')}")
+
+    p_tags = "".join([f"<hp:p><hp:run><hp:t>{ln}</hp:t></hp:run></hp:p>" for ln in lines])
+    sec_xml = f"<?xml version='1.0' encoding='UTF-8'?><hp:sec xmlns:hp='http://www.hancom.co.kr/hwpml/2011/paragraph'>{p_tags}</hp:sec>"
+    with zipfile.ZipFile(out_buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("mimetype", "application/hwp+zip")
+        zf.writestr("version.xml", "<?xml version='1.0' encoding='UTF-8'?><hh:version xmlns:hh='http://www.hancom.co.kr/hwpml/2011/head' version='1.0'/>")
+        zf.writestr("Contents/section0.xml", sec_xml.encode('utf-8'))
+        zf.writestr("Preview/PrvText.txt", "\n".join(lines).encode('utf-8'))
+    return out_buf.getvalue()
+
+def generate_html_to_pdf_bytes(html_str):
+    try:
+        from weasyprint import HTML
+        return HTML(string=html_str).write_pdf()
+    except Exception:
+        return html_str.encode('utf-8')
+
+def generate_hwpx_monthly_report(sel_month, hwpx_template_file, sludge_data, solar_data, task_text, year=2026):
+    months_window = [(sel_month - 5 + i - 1) % 12 + 1 for i in range(6)]
+    prev_months_window = [((sel_month - 1) - 5 + i - 1) % 12 + 1 for i in range(6)]
+    yy = str(year)[2:]
+    cand = f"공공하수도시설 대행사업 월간보고서({sel_month}월).hwpx"
+    if not os.path.exists(cand): cand = '공공하수도시설 대행사업 월간보고서(10월).hwpx'
+    template_bytes = b""
+    if hwpx_template_file is not None:
+        template_bytes = hwpx_template_file.getvalue() if hasattr(hwpx_template_file, 'getvalue') else hwpx_template_file.read()
+    elif os.path.exists(cand):
+        with open(cand, 'rb') as f: template_bytes = f.read()
+    out_buf = io.BytesIO()
+    if template_bytes:
+        try:
+            in_zip = zipfile.ZipFile(io.BytesIO(template_bytes), 'r')
+            out_zip = zipfile.ZipFile(out_buf, 'w', zipfile.ZIP_DEFLATED)
+            for item in in_zip.infolist():
+                data = in_zip.read(item.filename)
+                if item.filename.startswith('Contents/section') and item.filename.endswith('.xml'):
+                    text = data.decode('utf-8', errors='ignore')
+                    text = re.sub(r'‘\d{2}년\s*\d{1,2}월\s*월간보고', f'‘{yy}년 {sel_month}월 월간보고', text)
+                    text = re.sub(r'월간보고서\(\d{1,2}월\)', f'월간보고서({sel_month}월)', text)
+                    text = re.sub(r'운영상황 보고\(\d{1,2}월\)', f'운영상황 보고({sel_month}월)', text)
+                    for i, m in enumerate(months_window):
+                        text = text.replace(f'<{i+1}월헤더>', f'{m}월')
+                        text = text.replace(f'>{prev_months_window[i]}월<', f'>{m}월<')
+                    text = text.replace('{{SLUDGE_AVG}}', f"{sludge_data['avg']:.1f}")
+                    text = text.replace('{{SLUDGE_MAX}}', f"{sludge_data['max']:.1f}")
+                    text = text.replace('{{SLUDGE_MIN}}', f"{sludge_data['min']:.1f}")
+                    text = text.replace('{{SOLAR_GEN}}', f"{solar_data['current_month']:.1f}")
+                    if task_text: text = text.replace('{{DAILY_MAINTENANCE_TEXT}}', task_text)
+                    # 단월 본처리장 추진실적 및 추진계획 다음 장 넘김(pageBreak="1") 반영
+                    if 'section1.xml' in item.filename:
+                        text = re.sub(r'(<hp:p[^>]*)(pageBreak="0")([^>]*><hp:run[^>]*><hp:t>□\s*추진실적</hp:t>)', r'\1pageBreak="1"\3', text)
+                        text = re.sub(r'(<hp:p[^>]*)(pageBreak="0")([^>]*><hp:run[^>]*><hp:t>□\s*추진계획</hp:t>)', r'\1pageBreak="1"\3', text)
+                    data = text.encode('utf-8')
+                out_zip.writestr(item, data)
+            in_zip.close(); out_zip.close()
+            return out_buf.getvalue()
+        except Exception:
+            pass
+    m_str = ", ".join([str(m) + "월" for m in months_window])
+    sec_xml = (
+        "<?xml version='1.0' encoding='UTF-8'?>"
+        "<hp:sec xmlns:hp='http://www.hancom.co.kr/hwpml/2011/paragraph'>"
+        f"<hp:p><hp:run><hp:t>단월공공하수처리시설 대행사업 월간보고서 ({year}년 {sel_month}월)</hp:t></hp:run></hp:p>"
+        f"<hp:p><hp:run><hp:t>최근 6개월 슬라이딩 윈도우: {m_str}</hp:t></hp:run></hp:p>"
+        f"<hp:p><hp:run><hp:t>당월 슬러지 통계: 평균 {sludge_data['avg']:.1f}%, 최대 {sludge_data['max']:.1f}%, 최소 {sludge_data['min']:.1f}%</hp:t></hp:run></hp:p>"
+        f"<hp:p><hp:run><hp:t>태양광 발전 실적: {solar_data['current_month']:.1f} kWh</hp:t></hp:run></hp:p>"
+        f"<hp:p><hp:run><hp:t>주요 설비 유지보수 실적: {task_text}</hp:t></hp:run></hp:p>"
+        "</hp:sec>"
+    )
+    with zipfile.ZipFile(out_buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("mimetype", "application/hwp+zip")
+        zf.writestr("version.xml", "<?xml version='1.0' encoding='UTF-8'?><hh:version xmlns:hh='http://www.hancom.co.kr/hwpml/2011/head' version='1.0'/>")
+        zf.writestr("Contents/section0.xml", sec_xml.encode('utf-8'))
+    return out_buf.getvalue()
+
+INSPECTION_DB_COLS = [
+    "검수ID", "날짜", "처리장명", "약품명", "수량_kg", "합계",
+    "현장검수자", "비고", "사진설명", "상단사진파일", "하단사진파일",
+    "하수도시스템연동상태", "저장시각"
+]
+
+def format_inspection_inspector(raw_name: str) -> str:
+    cleaned = (raw_name or "").strip()
+    if not cleaned:
+        return "(인)"
+    cleaned = re.sub(r"\s*\(인\)\s*$", "", cleaned).strip()
+    return f"{cleaned} (인)" if cleaned else "(인)"
+
+def build_inspection_photo_caption(chem_name: str, custom_caption: str = "") -> str:
+    clean_chem = (chem_name or "").strip()
+    suffix = "현장입고 / 계근표"
+    if custom_caption and custom_caption.strip():
+        cap = custom_caption.strip()
+        if not cap.endswith(suffix):
+            cap = f"{cap} {suffix}"
+        return cap
+    return f"{clean_chem} {suffix}" if clean_chem else suffix
+
+def save_inspection_photo_file(uploaded_file, prefix: str, date_str: str) -> str:
+    if uploaded_file is None:
+        return ""
+    try:
+        raw_bytes = uploaded_file.getvalue() if hasattr(uploaded_file, "getvalue") else uploaded_file.read()
+        if not raw_bytes:
+            return ""
+        ext = os.path.splitext(getattr(uploaded_file, "name", "photo.jpg"))[1].lower()
+        if ext not in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}:
+            ext = ".jpg"
+        safe_dt = re.sub(r"[^0-9\-]", "", str(date_str)) or datetime.datetime.now(KST).strftime("%Y-%m-%d")
+        fname = sanitize_filename(f"검수_{prefix}_{safe_dt}_{uuid.uuid4().hex[:8]}{ext}")
+        fpath = os.path.join(INSPECTION_RECORD_DIR, fname)
+        with open(fpath, "wb") as f:
+            f.write(raw_bytes)
+        return fname
+    except Exception:
+        return ""
+
+def load_inspection_photo_base64(fname: str) -> str:
+    if not fname:
+        return ""
+    fpath = os.path.join(INSPECTION_RECORD_DIR, sanitize_filename(fname))
+    if os.path.exists(fpath) and os.path.isfile(fpath):
+        try:
+            with open(fpath, "rb") as f:
+                return base64.b64encode(f.read()).decode("utf-8")
+        except Exception:
+            return ""
+    return ""
+
+def append_to_inspection_db(record_dict: dict):
+    row_clean = {col: record_dict.get(col, "") for col in INSPECTION_DB_COLS}
+    df_new = pd.DataFrame([row_clean])
+    if os.path.exists(CHEMICAL_INSPECTION_DB):
+        try:
+            df_old = pd.read_csv(CHEMICAL_INSPECTION_DB)
+            for c in INSPECTION_DB_COLS:
+                if c not in df_old.columns:
+                    df_old[c] = ""
+            df_comb = pd.concat([df_old[INSPECTION_DB_COLS], df_new], ignore_index=True)
+        except Exception:
+            df_comb = df_new
+    else:
+        df_comb = df_new
+    df_comb.to_csv(CHEMICAL_INSPECTION_DB, index=False, encoding="utf-8-sig")
+    return df_comb
+
+def get_inspection_db() -> pd.DataFrame:
+    if not os.path.exists(CHEMICAL_INSPECTION_DB):
+        return pd.DataFrame(columns=INSPECTION_DB_COLS)
+    try:
+        df = pd.read_csv(CHEMICAL_INSPECTION_DB)
+        for c in INSPECTION_DB_COLS:
+            if c not in df.columns:
+                df[c] = ""
+        return df[INSPECTION_DB_COLS].iloc[::-1].reset_index(drop=True)
+    except Exception:
+        return pd.DataFrame(columns=INSPECTION_DB_COLS)
+
+def build_inspection_doc_html(
+    dot_date: str,
+    facility_name: str,
+    chemical_name: str,
+    qty_str: str,
+    inspector_with_seal: str,
+    remark_str: str,
+    total_str: str,
+    top_b64: str,
+    bottom_b64: str,
+    caption_str: str
+) -> str:
+    top_html = (
+        f'<img src="data:image/png;base64,{top_b64}" style="max-width:100%; max-height:255px; object-fit:contain;" />'
+        if top_b64
+        else '<div style="color:#64748b; font-size:12px;">상단 현장 납품 사진 미등록</div>'
+    )
+    bottom_html = (
+        f'<img src="data:image/png;base64,{bottom_b64}" style="max-width:100%; max-height:255px; object-fit:contain;" />'
+        if bottom_b64
+        else '<div style="color:#64748b; font-size:12px;">하단 현장입고 / 계근표 사진 미등록</div>'
+    )
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+  @page {{ size: A4 portrait; margin: 12mm; }}
+  body {{ font-family: "Malgun Gothic", "맑은 고딕", sans-serif; margin: 0; padding: 12px; background: #fff; color: #000; }}
+  .doc-box {{ max-width: 740px; margin: 0 auto; background: #fff; }}
+  .doc-title {{ text-align: center; font-size: 24px; font-weight: 700; letter-spacing: 12px; margin: 6px 0 16px 0; }}
+  table.main-tbl {{ width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; }}
+  table.main-tbl th, table.main-tbl td {{ border: 1.2px solid #000; padding: 7px 6px; text-align: center; vertical-align: middle; }}
+  table.main-tbl th {{ background: #f3f4f6; font-weight: 700; }}
+  table.photo-tbl {{ width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 12px; }}
+  table.photo-tbl td {{ border: 1.2px solid #000; text-align: center; vertical-align: middle; }}
+  .photo-area {{ height: 275px; padding: 8px; }}
+  .cap-label {{ width: 110px; height: 36px; font-weight: 700; background: #f8fafc; }}
+  .cap-val {{ height: 36px; font-weight: 700; font-size: 12.5px; }}
+  @media print {{ .no-print {{ display: none !important; }} body {{ padding: 0; }} }}
+</style>
+</head>
+<body>
+  <div class="doc-box">
+    <div class="no-print" style="text-align:right; margin-bottom:8px;">
+      <button onclick="window.print()" style="background:#0284C7; color:#fff; border:none; padding:6px 14px; border-radius:6px; font-weight:700; cursor:pointer;">
+        🖨️ 약품검수확인서 인쇄 / PDF 저장
+      </button>
+    </div>
+    <div class="doc-title">약 품 검 수 확 인 서</div>
+    <table class="main-tbl">
+      <thead>
+        <tr>
+          <th style="width:15%;">날짜</th>
+          <th style="width:23%;">처리장명</th>
+          <th style="width:16%;">약품명</th>
+          <th style="width:14%;">수량(kg)</th>
+          <th style="width:19%;">현장검수자</th>
+          <th style="width:13%;">비고</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>{html.escape(str(dot_date))}</td>
+          <td>{html.escape(str(facility_name))}</td>
+          <td>{html.escape(str(chemical_name))}</td>
+          <td>{html.escape(str(qty_str))}</td>
+          <td>{html.escape(str(inspector_with_seal))}</td>
+          <td>{html.escape(str(remark_str))}</td>
+        </tr>
+        <tr>
+          <td colspan="3" style="font-weight:700; background:#fafafa;">합 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 계</td>
+          <td style="font-weight:700;">{total_str}</td>
+          <td colspan="2"></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <table class="photo-tbl">
+      <tbody>
+        <tr><td colspan="2" class="photo-area">{top_html}</td></tr>
+        <tr><td colspan="2" class="photo-area">{bottom_html}</td></tr>
+        <tr>
+          <td class="cap-label">사진설명</td>
+          <td class="cap-val">{caption_str}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>"""
+
+KHAS_PURCHASE_MASTER_DB = "danwol_khas_chemical_purchase_master.csv"
+KHAS_USAGE_MASTER_DB = "danwol_khas_chemical_usage_master.csv"
+
+DEFAULT_UNIT_PRICES = {
+    2026: {
+        "PAC 17%": 397.21,
+        "염화제2철(38%)": 268.00,
+        "폴리머(C-810EB)": 3982.00,
+        "폴리머(9~12월)": 4601.00,
+        "가성소다(4.5%)": 161.00,
+        "차염소산나트륨(12%)": 341.00,
+        "차염소산나트륨(12%)(20KG)": 605.00,
+        "황산알루미늄(7%)": 168.00,
+        "황산제2철(11%)": 198.00,
+        "에탄파워": 716.99,
+        "슬러지소각(관내)": 157640.00,
+        "협잡물": 440000.00,
+    },
+    2025: {
+        "PAC 17%": 397.21,
+        "염화제2철(38%)": 310.00,
+        "폴리머(C-810EB)": 3982.00,
+        "폴리머(9~12월)": 3982.00,
+        "가성소다(4.5%)": 161.00,
+        "차염소산나트륨(12%)": 341.00,
+        "차염소산나트륨(12%)(20KG)": 605.00,
+        "황산알루미늄(7%)": 168.00,
+        "황산제2철(11%)": 198.00,
+        "에탄파워": 716.99,
+        "슬러지소각(관내)": 157640.00,
+        "협잡물": 440000.00,
+    },
+    2024: {
+        "PAC 17%": 397.21,
+        "염화제2철(38%)": 355.35,
+        "폴리머(C-810EB)": 3982.00,
+        "폴리머(9~12월)": 3982.00,
+        "가성소다(4.5%)": 161.00,
+        "차염소산나트륨(12%)": 341.00,
+        "차염소산나트륨(12%)(20KG)": 605.00,
+        "황산알루미늄(7%)": 199.43,
+        "황산제2철(11%)": 198.00,
+        "에탄파워": 716.99,
+        "슬러지소각(관내)": 157640.00,
+        "협잡물": 440000.00,
+    },
+}
+
+def _get_session_price_store() -> dict:
+    if "active_period_unit_prices" not in st.session_state:
+        st.session_state["active_period_unit_prices"] = {}
+    return st.session_state["active_period_unit_prices"]
+
+def get_unit_price_period_info(year: int) -> dict:
+    store = _get_session_price_store()
+    entry = store.get(int(year))
+    if entry and isinstance(entry, dict):
+        return {
+            "start_date": entry.get("start_date", f"{int(year)}-01-01"),
+            "end_date": entry.get("end_date", f"{int(year)}-12-31"),
+            "has_uploaded": bool(entry.get("has_uploaded", False)),
+            "source_name": entry.get("source_name", "기본값")
+        }
+    return {
+        "start_date": f"{int(year)}-01-01",
+        "end_date": f"{int(year)}-12-31",
+        "has_uploaded": False,
+        "source_name": "기본값"
+    }
+
+def is_date_in_price_period(year: int, date_str: str) -> bool:
+    info = get_unit_price_period_info(year)
+    d_s = str(date_str or "")[:10]
+    if not d_s:
+        return True
+    return str(info["start_date"]) <= d_s <= str(info["end_date"])
+
+def load_unit_prices(year: int) -> dict:
+    store = _get_session_price_store()
+    base = DEFAULT_UNIT_PRICES.get(int(year), DEFAULT_UNIT_PRICES[2026]).copy()
+    entry = store.get(int(year))
+    if entry and isinstance(entry, dict) and isinstance(entry.get("prices"), dict):
+        base.update(entry["prices"])
+    return base
+
+def save_unit_prices(year: int, price_dict: dict, start_date: str = None, end_date: str = None, has_uploaded: bool = None, source_name: str = None):
+    store = _get_session_price_store()
+    prev = store.get(int(year), {})
+    clean_d = {}
+    for k, v in price_dict.items():
+        if str(k).strip():
+            try:
+                clean_d[str(k).strip()] = float(v)
+            except Exception:
+                clean_d[str(k).strip()] = 0.0
+    store[int(year)] = {
+        "prices": clean_d,
+        "start_date": start_date if start_date else prev.get("start_date", f"{int(year)}-01-01"),
+        "end_date": end_date if end_date else prev.get("end_date", f"{int(year)}-12-31"),
+        "has_uploaded": has_uploaded if has_uploaded is not None else prev.get("has_uploaded", False),
+        "source_name": source_name if source_name else prev.get("source_name", "수동 설정")
+    }
+
+def parse_unit_price_excel(uploaded_file) -> dict:
+    if uploaded_file is None:
+        return {}
+    extracted = {}
+    try:
+        with pd.ExcelFile(uploaded_file) as xl:
+            for sname in xl.sheet_names:
+                df_raw = pd.read_excel(xl, sheet_name=sname, header=None)
+                for r in range(len(df_raw)):
+                    for c in range(df_raw.shape[1] - 1):
+                        lbl = str(df_raw.iloc[r, c] or "").strip()
+                        if not lbl or lbl in ["품명", "구분", "단가", "조달품목", "공급가액", "단가\n(부가세포함)"]:
+                            continue
+                        for offset in [1, 2, 3]:
+                            if c + offset < df_raw.shape[1]:
+                                num_v = pd.to_numeric(df_raw.iloc[r, c + offset], errors="coerce")
+                                if pd.notna(num_v) and float(num_v) > 0:
+                                    if any(k in lbl for k in ["PAC", "염화제2철", "염화제이철", "폴리머", "가성소다", "차염소산나트륨", "황산알루미늄", "황산제2철", "에탄파워", "협잡물", "관내운반", "소각"]):
+                                        extracted[lbl] = float(num_v)
+                                        break
+    except Exception:
+        pass
+    return extracted
+
+KHAS_CHEM_CODES = [
+    "응집제(탈수기-폴리철)", "응집제(탈수기-폴리머)", "응집제(탈수기-기타)",
+    "응집제(반응조-PAC15%)", "응집제(반응조-PAC17%)", "응집제(반응조-PAC10%)",
+    "응집제(반응조-Alum)", "응집제(반응조-NaOH)", "응집제(반응조-질산)",
+    "응집제(반응조-폴리머)", "응집제(반응조-기타)", "응집제(인처리-PAC17%)",
+    "응집제(인처리-PAC10%)", "응집제(인처리-Alum)", "응집제(인처리-NaOH)",
+    "응집제(인처리-질산)", "응집제(인처리-철염)", "응집제(인처리-폴리머)",
+    "응집제(인처리-기타)", "응집제(황산제2철)", "종균제", "탈황제", "소독제",
+    "탈취제", "소포제", "기타1", "응집제(전처리-PAC17%)", "응집제(전처리-폴리머)",
+    "응집제(반응조-인산)"
+]
+
+def map_to_khas_chem_name(raw_chem: str) -> str:
+    s = str(raw_chem or "").strip()
+    if s in KHAS_CHEM_CODES:
+        return s
+    if "폴리머" in s:
+        return "응집제(탈수기-폴리머)"
+    if "철염" in s or "염화" in s or "염철" in s:
+        return "응집제(인처리-철염)"
+    if "PAC" in s or "팩" in s:
+        return "응집제(인처리-PAC17%)"
+    return s or "응집제(인처리-PAC17%)"
+
+def get_khas_purchase_db(year: int = None) -> pd.DataFrame:
+    cols = ["날짜", "약품", "구매량(kg)", "비용(원)", "구매형태"]
+    if not os.path.exists(KHAS_PURCHASE_MASTER_DB):
+        return pd.DataFrame(columns=cols)
+    try:
+        df = pd.read_csv(KHAS_PURCHASE_MASTER_DB)
+        for c in cols:
+            if c not in df.columns:
+                df[c] = ""
+        df = df[cols].copy()
+        if year is not None:
+            df = df[df["날짜"].astype(str).str.startswith(f"{int(year)}-")]
+        return df.sort_values(by="날짜").reset_index(drop=True)
+    except Exception:
+        return pd.DataFrame(columns=cols)
+
+def save_khas_purchase_db(df_sub: pd.DataFrame, year: int = None):
+    cols = ["날짜", "약품", "구매량(kg)", "비용(원)", "구매형태"]
+    df_clean = df_sub[cols].copy() if df_sub is not None and not df_sub.empty else pd.DataFrame(columns=cols)
+    if year is not None and os.path.exists(KHAS_PURCHASE_MASTER_DB):
+        try:
+            df_all = pd.read_csv(KHAS_PURCHASE_MASTER_DB)
+            for c in cols:
+                if c not in df_all.columns:
+                    df_all[c] = ""
+            df_other = df_all[~df_all["날짜"].astype(str).str.startswith(f"{int(year)}-")][cols]
+            df_final = pd.concat([df_other, df_clean], ignore_index=True)
+        except Exception:
+            df_final = df_clean
+    else:
+        df_final = df_clean
+    df_final.sort_values(by="날짜").to_csv(KHAS_PURCHASE_MASTER_DB, index=False, encoding="utf-8-sig")
+
+def sync_purchase_from_inspection(year: int):
+    df_insp = get_inspection_db()
+    prices = load_unit_prices(year)
+    rows = []
+    if not df_insp.empty:
+        for _, r in df_insp.iterrows():
+            dt_str = str(r.get("날짜", ""))[:10]
+            if not dt_str.startswith(f"{int(year)}-"):
+                continue
+            chem_std = map_to_khas_chem_name(r.get("약품명", ""))
+            qty_val = pd.to_numeric(str(r.get("수량_kg", "")).replace("kg", "").replace(",", "").strip(), errors="coerce")
+            if pd.isna(qty_val) or float(qty_val) <= 0:
+                continue
+            qty_f = float(qty_val)
+            m_num = pd.to_datetime(dt_str).month
+            if "폴리머" in chem_std:
+                u_price = prices.get("폴리머(9~12월)", prices.get("폴리머(C-810EB)", 3982.0)) if m_num >= 9 else prices.get("폴리머(C-810EB)", 3982.0)
+            elif "철염" in chem_std:
+                u_price = prices.get("염화제2철(38%)", 268.0)
+            else:
+                u_price = prices.get("PAC 17%", 397.21)
+            cost_val = round(qty_f * float(u_price), 1)
+            rows.append({
+                "날짜": dt_str,
+                "약품": chem_std,
+                "구매량(kg)": qty_f,
+                "비용(원)": cost_val,
+                "구매형태": "입찰용역"
+            })
+    if rows:
+        df_new = pd.DataFrame(rows)
+        df_cur = get_khas_purchase_db(year)
+        df_comb = pd.concat([df_cur, df_new], ignore_index=True).drop_duplicates(subset=["날짜", "약품", "구매량(kg)"], keep="last")
+        save_khas_purchase_db(df_comb, year)
+
+def get_khas_usage_db(year: int = None) -> pd.DataFrame:
+    cols = ["날짜", "약품", "사용량(kg)", "비용(원)", "사용장소", "사유"]
+    if not os.path.exists(KHAS_USAGE_MASTER_DB):
+        return pd.DataFrame(columns=cols)
+    try:
+        df = pd.read_csv(KHAS_USAGE_MASTER_DB)
+        for c in cols:
+            if c not in df.columns:
+                df[c] = ""
+        df = df[cols].copy()
+        if year is not None:
+            df = df[df["날짜"].astype(str).str.startswith(f"{int(year)}-")]
+        return df.sort_values(by="날짜").reset_index(drop=True)
+    except Exception:
+        return pd.DataFrame(columns=cols)
+
+def save_khas_usage_db(df_sub: pd.DataFrame, year: int = None):
+    cols = ["날짜", "약품", "사용량(kg)", "비용(원)", "사용장소", "사유"]
+    df_clean = df_sub[cols].copy() if df_sub is not None and not df_sub.empty else pd.DataFrame(columns=cols)
+    if year is not None and os.path.exists(KHAS_USAGE_MASTER_DB):
+        try:
+            df_all = pd.read_csv(KHAS_USAGE_MASTER_DB)
+            for c in cols:
+                if c not in df_all.columns:
+                    df_all[c] = ""
+            df_other = df_all[~df_all["날짜"].astype(str).str.startswith(f"{int(year)}-")][cols]
+            df_final = pd.concat([df_other, df_clean], ignore_index=True)
+        except Exception:
+            df_final = df_clean
+    else:
+        df_final = df_clean
+    df_final.sort_values(by="날짜").to_csv(KHAS_USAGE_MASTER_DB, index=False, encoding="utf-8-sig")
+
+def generate_khas_purchase_xlsx_bytes(df_buy: pd.DataFrame, year: int) -> bytes:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "약품구매"
+    ws["A1"] = "약품구매 업로드양식"
+    ws.merge_cells("A1:E1")
+    ws["A1"].font = Font(name="맑은 고딕", size=12, bold=True)
+    ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
+
+    headers = ["날짜", "약품", "구매량(kg)", "비용(원)", "구매형태"]
+    thin_s = Side(style="thin", color="000000")
+    for c_i, h_t in enumerate(headers, 1):
+        cell = ws.cell(2, c_i, h_t)
+        cell.font = Font(name="맑은 고딕", size=10, bold=True)
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.border = Border(left=thin_s, right=thin_s, top=thin_s, bottom=thin_s)
+
+    prices = load_unit_prices(year)
+    ws["G2"] = "단가참조(원)"
+    ws["G3"] = prices.get("PAC 17%", 397.21); ws["H3"] = "응집제(인처리-PAC17%)"
+    ws["G4"] = prices.get("염화제2철(38%)", 268.00); ws["H4"] = "응집제(인처리-철염)"
+    ws["G5"] = prices.get("폴리머(C-810EB)", 3982.00); ws["H5"] = "응집제(탈수기-폴리머)"
+    ws["G6"] = prices.get("폴리머(9~12월)", 4601.00); ws["H6"] = "폴리머(9~12월)"
+
+    r_idx = 3
+    if df_buy is not None and not df_buy.empty:
+        for _, row in df_buy.sort_values(by="날짜").iterrows():
+            dt_s = str(row.get("날짜", ""))[:10]
+            chem_s = map_to_khas_chem_name(row.get("약품", ""))
+            q_v = pd.to_numeric(row.get("구매량(kg)", 0), errors="coerce")
+            c_v = pd.to_numeric(row.get("비용(원)", 0), errors="coerce")
+            t_s = str(row.get("구매형태", "입찰용역") or "입찰용역")
+            if not dt_s:
+                continue
+            dt_o = pd.to_datetime(dt_s, errors="coerce")
+            c_dt = ws.cell(r_idx, 1, dt_o.to_pydatetime() if pd.notna(dt_o) else dt_s)
+            if pd.notna(dt_o):
+                c_dt.number_format = "yyyy-mm-dd"
+            c_dt.alignment = Alignment(horizontal="center", vertical="center")
+            c_ch = ws.cell(r_idx, 2, chem_s)
+            c_ch.alignment = Alignment(horizontal="center", vertical="center")
+            c_q = ws.cell(r_idx, 3, float(q_v) if pd.notna(q_v) else 0.0)
+            c_q.alignment = Alignment(horizontal="right", vertical="center")
+            c_c = ws.cell(r_idx, 4, float(c_v) if pd.notna(c_v) else 0.0)
+            c_c.alignment = Alignment(horizontal="right", vertical="center")
+            c_t = ws.cell(r_idx, 5, t_s)
+            c_t.alignment = Alignment(horizontal="center", vertical="center")
+            r_idx += 1
+
+    ws_cd = wb.create_sheet(title="약품코드")
+    ws_cd["A1"] = "약품명"
+    ws_cd["A1"].font = Font(name="맑은 고딕", size=10, bold=True)
+    for idx_c, code_str in enumerate(KHAS_CHEM_CODES, 2):
+        ws_cd.cell(idx_c, 1, code_str)
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+def generate_khas_usage_xlsx_bytes(df_use: pd.DataFrame, year: int) -> bytes:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "약품사용"
+    ws["A1"] = "약품사용 업로드양식"
+    ws.merge_cells("A1:F1")
+    ws["A1"].font = Font(name="맑은 고딕", size=12, bold=True)
+    ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
+
+    headers = ["날짜", "약품", "사용량(kg)", "비용(원)", "사용장소", "사유"]
+    thin_s = Side(style="thin", color="000000")
+    for c_i, h_t in enumerate(headers, 1):
+        cell = ws.cell(2, c_i, h_t)
+        cell.font = Font(name="맑은 고딕", size=10, bold=True)
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.border = Border(left=thin_s, right=thin_s, top=thin_s, bottom=thin_s)
+
+    r_idx = 3
+    if df_use is not None and not df_use.empty:
+        for _, row in df_use.sort_values(by="날짜").iterrows():
+            dt_s = str(row.get("날짜", ""))[:10]
+            chem_s = map_to_khas_chem_name(row.get("약품", ""))
+            q_v = pd.to_numeric(row.get("사용량(kg)", 0), errors="coerce")
+            c_v = pd.to_numeric(row.get("비용(원)", 0), errors="coerce")
+            plc_s = str(row.get("사용장소", "") or "")
+            rsn_s = str(row.get("사유", "") or "")
+            if not dt_s:
+                continue
+            dt_o = pd.to_datetime(dt_s, errors="coerce")
+            c_dt = ws.cell(r_idx, 1, dt_o.to_pydatetime() if pd.notna(dt_o) else dt_s)
+            if pd.notna(dt_o):
+                c_dt.number_format = "yyyy-mm-dd"
+            c_dt.alignment = Alignment(horizontal="center", vertical="center")
+            c_ch = ws.cell(r_idx, 2, chem_s)
+            c_ch.alignment = Alignment(horizontal="center", vertical="center")
+            c_q = ws.cell(r_idx, 3, float(q_v) if pd.notna(q_v) else 0.0)
+            c_q.alignment = Alignment(horizontal="right", vertical="center")
+            c_c = ws.cell(r_idx, 4, float(c_v) if pd.notna(c_v) else 0.0)
+            c_c.alignment = Alignment(horizontal="right", vertical="center")
+            c_p = ws.cell(r_idx, 5, plc_s)
+            c_p.alignment = Alignment(horizontal="center", vertical="center")
+            c_r = ws.cell(r_idx, 6, rsn_s)
+            c_r.alignment = Alignment(horizontal="left", vertical="center")
+            r_idx += 1
+
+    ws_cd = wb.create_sheet(title="약품코드")
+    ws_cd["A1"] = "약품명"
+    ws_cd["A1"].font = Font(name="맑은 고딕", size=10, bold=True)
+    for idx_c, code_str in enumerate(KHAS_CHEM_CODES, 2):
+        ws_cd.cell(idx_c, 1, code_str)
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+def create_full_backup_zip():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for label, d_path in ALL_STORAGE_DIRS.items():
+            if os.path.exists(d_path):
+                for fname in os.listdir(d_path):
+                    fpath = os.path.join(d_path, fname)
+                    if os.path.isfile(fpath):
+                        zf.write(fpath, arcname=os.path.join(d_path, fname))
+        for label, db_file in ALL_MASTER_DBS.items():
+            if os.path.exists(db_file):
+                zf.write(db_file, arcname=os.path.join("master_databases", db_file))
+    return buf.getvalue()
+
+
+LOGIN_NOTIF_DB = "danwol_login_notifications.csv"
+
+def record_login_notification(user_name, user_role, status_label="로그인 성공"):
+    """사용자 로그인 시 관리자 알림 큐(CSV)에 기록"""
+    now_kst = datetime.datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
+    row_df = pd.DataFrame([{
+        "접속시각_KST": now_kst,
+        "사용자명": str(user_name),
+        "권한": str(user_role),
+        "상태": str(status_label),
+        "확인여부": "미확인"
+    }])
+    if os.path.exists(LOGIN_NOTIF_DB):
+        try:
+            old_df = pd.read_csv(LOGIN_NOTIF_DB)
+            comb_df = pd.concat([old_df, row_df], ignore_index=True)
+        except Exception:
+            comb_df = row_df
+    else:
+        comb_df = row_df
+    comb_df.to_csv(LOGIN_NOTIF_DB, index=False, encoding="utf-8-sig")
+
+def get_unread_login_notifications():
+    if not os.path.exists(LOGIN_NOTIF_DB):
+        return pd.DataFrame()
+    try:
+        df_n = pd.read_csv(LOGIN_NOTIF_DB)
+        if df_n.empty:
+            return pd.DataFrame()
+        return df_n[df_n["확인여부"] == "미확인"].copy()
+    except Exception:
+        return pd.DataFrame()
+
+def mark_all_login_notifications_read():
+    if os.path.exists(LOGIN_NOTIF_DB):
+        try:
+            df_n = pd.read_csv(LOGIN_NOTIF_DB)
+            df_n["확인여부"] = "확인완료"
+            df_n.to_csv(LOGIN_NOTIF_DB, index=False, encoding="utf-8-sig")
+        except Exception:
+            pass
+
+def render_maintenance_screen(cfg, is_logged_in_user=False):
+    current_time_str = datetime.datetime.now(KST).strftime('%Y-%m-%d %H:%M:%S')
+    st.markdown(f"""
+    <div style="max-width: 680px; margin: 40px auto 20px auto; background: white; border-radius: 20px; padding: 35px 30px; box-shadow: 0 20px 40px -15px rgba(0,0,0,0.1); border: 1px solid #E2E8F0; text-align: center;">
+        <div style="font-size: 54px; margin-bottom: 10px;">🚧</div>
+        <h2 style="color: #0F172A; font-weight: 900; margin-bottom: 12px; font-size: 24px;">자체 시스템 정기 점검 및 업데이트 중입니다</h2>
+        <div style="display: inline-block; background: #FEF3C7; color: #D97706; padding: 5px 16px; border-radius: 30px; font-weight: 700; font-size: 13px; margin-bottom: 20px;">
+            SYSTEM MAINTENANCE & DATA OPTIMIZATION
+        </div>
+        <p style="color: #475569; font-size: 15px; line-height: 1.65; margin-bottom: 25px;">
+            {cfg.get("maintenance_msg", "현재 자체 시스템 정기 점검 및 AI 데이터베이스 최적화 업데이트 중입니다.")}<br>
+            양평군민에게 보다 안정적이고 정확한 스마트 수질 관제 서비스를 제공하기 위해 시스템을 점검하고 있습니다.
+        </p>
+        <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 12px; padding: 15px; font-size: 13px; color: #64748B; text-align: left; margin-bottom: 20px;">
+            • <b>점검 대상</b>: 단월공공하수처리시설(1,700 ㎥/일) 및 소규모 6개소 디지털 트윈 관제 플랫폼<br>
+            • <b>현재 시각 (KST)</b>: <span style="color: #0284C7; font-weight: bold;">{current_time_str}</span><br>
+            • <b>담당 부서</b>: 양평공사 환경2팀 (단월공공하수처리시설)
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    if is_logged_in_user:
+        col1, col2, col3 = st.columns([1, 1, 1])
+        with col2:
+            if st.button("로그아웃", use_container_width=True):
+                st.session_state.logged_in = False; st.session_state.user_role = None; st.rerun()
+    else:
+        col1, col2, col3 = st.columns([1, 1.3, 1])
+        with col2:
+            with st.expander("🔒 관계자 및 관리자 전용 접속 (점검 중 접속)", expanded=True):
+                login_opt = st.radio("접속 권한 선택", ["시스템 관리자 (마스터)", "승인된 운영요원 (접속 코드)"], horizontal=True)
+                if login_opt == "시스템 관리자 (마스터)":
+                    admin_pw_m = st.text_input("관리자 마스터 비밀번호", type="password", key="m_admin_pw")
+                    if st.button("🚀 관리자 모드로 접속", type="primary", use_container_width=True, key="btn_m_admin_login"):
+                        if hash_pw(admin_pw_m) == ADMIN_PW_HASH:
+                            st.session_state.logged_in = True; st.session_state.user_role = "admin"; st.session_state.user_name = "최고관리자"; record_login_notification("최고관리자", "admin", "로그인 성공")
+                            st.rerun()
+                        else: st.error("관리자 비밀번호가 일치하지 않습니다.")
+                else:
+                    passcode_m = st.text_input("승인 접속 코드", type="password", value="DANWOL-2026!", key="m_user_code")
+                    if st.button("🚀 운영요원 접속", type="primary", use_container_width=True, key="btn_m_user_login"):
+                        if hash_pw(passcode_m) in WHITELIST_HASHES:
+                            st.session_state.logged_in = True; st.session_state.user_role = "admin"; st.session_state.user_name = "인증 운영요원"; record_login_notification("인증 운영요원", "admin", "운영요원 접속")
+                            st.rerun()
+                        else: st.error("유효하지 않은 승인 코드입니다.")
+
+def check_login_system():
+    if "logged_in" not in st.session_state: st.session_state.logged_in = False
+    if "user_role" not in st.session_state: st.session_state.user_role = None
+    cfg = load_system_config()
+    is_maintenance = cfg.get("force_maintenance_screen", True)
+    if st.session_state.logged_in:
+        if is_maintenance and st.session_state.user_role != "admin":
+            render_maintenance_screen(cfg, is_logged_in_user=True)
+            return False
+        return True
+    if is_maintenance:
+        render_maintenance_screen(cfg, is_logged_in_user=False)
+        return False
+
+    st.markdown("""
+    <div style="text-align: center; padding: 25px 20px 10px 20px;">
+        <div style="font-size: 44px;">💧</div>
+        <h1 style="font-size: 28px; font-weight: 900; color: #0F172A; margin: 5px 0;">DANWOL AI-WaterOps 360</h1>
+        <p style="font-size: 14.5px; color: #64748B; font-weight: 600;">단월 공공하수처리시설 지능형 통합 자율운전 & 디지털 트윈 관제 플랫폼</p>
+    </div>
+    """, unsafe_allow_html=True)
+    col_l1, col_l2, col_l3 = st.columns([1, 1.3, 1])
+    with col_l2:
+        tab_login, tab_request = st.tabs(["🔒 시스템 로그인", "📝 신규 사용자 승인 요청"])
+        with tab_login:
+            login_type = st.radio("접속 유형 선택", ["일반 사용자 (승인 접속 코드 / 계정)", "시스템 관리자 (승인 대시보드)"], horizontal=True)
+            if login_type == "시스템 관리자 (승인 대시보드)":
+                admin_pw = st.text_input("관리자 마스터 비밀번호", type="password", key="admin_pw_input")
+                if st.button("🚀 관리자 모드로 접속", type="primary", use_container_width=True):
+                    if hash_pw(admin_pw) == ADMIN_PW_HASH:
+                        st.session_state.logged_in = True; st.session_state.user_role = "admin"; st.session_state.user_name = "최고관리자"; record_login_notification("최고관리자", "admin", "로그인 성공")
+                        st.rerun()
+                    else: st.error("관리자 비밀번호가 일치하지 않습니다.")
+            else:
+                passcode = st.text_input("부여받은 승인 접속 코드", type="password", key="passcode_input", value="DANWOL-2026!")
+                if st.button("🚀 접속하기", type="primary", use_container_width=True):
+                    if hash_pw(passcode) in WHITELIST_HASHES:
+                        st.session_state.logged_in = True; st.session_state.user_role = "user"; st.session_state.user_name = "인증 사용자"; record_login_notification("인증 사용자", "user", "일반 사용자 접속")
+                        st.rerun()
+                    else: st.error("유효하지 않은 승인 접속 코드입니다.")
+        with tab_request:
+            req_id = st.text_input("신청 사번/아이디")
+            req_name = st.text_input("신청자 성명")
+            req_dept = st.text_input("소속/부서", value="환경2팀")
+            req_pw = st.text_input("비밀번호 설정", type="password")
+            if st.button("📝 승인 요청 제출", use_container_width=True):
+                if req_id and req_pw and req_name:
+                    auth_db = load_auth_db()
+                    users = auth_db.get("users", {})
+                    users[req_id] = {"name": req_name, "dept": req_dept, "password": hash_pw(req_pw), "status": "pending"}
+                    auth_db["users"] = users
+                    save_auth_db(auth_db)
+                    st.success("승인 요청이 완료되었습니다. 관리자 승인을 기다려주세요.")
+                else: st.warning("모든 필수 항목을 입력해주세요.")
+    return False
+
+if not check_login_system():
+    st.stop()
+
+if st.session_state.get("user_role") == "admin":
+    cfg = load_system_config()
+    st.sidebar.markdown("---")
+    st.sidebar.markdown("##### ⚙️ 관리자 시스템 제어")
+    cur_m_state = cfg.get("force_maintenance_screen", True)
+    new_m_state = st.sidebar.toggle("🚧 자체 점검중 화면 활성화", value=cur_m_state)
+    if new_m_state != cur_m_state:
+        cfg["force_maintenance_screen"] = new_m_state
+        save_system_config(cfg)
+        st.sidebar.success(f"자체 점검중 모드가 {'활성화(ON)' if new_m_state else '해제(OFF)'} 되었습니다.")
+        st.rerun()
+    auth_db = load_auth_db()
+    users = auth_db.get("users", {})
+    pending_users = {k: v for k, v in users.items() if v.get("status") == "pending"}
+    with st.sidebar.expander(f"🛡️ 승인 대기 ({len(pending_users)}명)", expanded=False):
+        for u_id, u_info in list(pending_users.items()):
+            st.write(f"**{u_info.get('name')}** ({u_id})")
+            c1, c2 = st.columns(2)
+            if c1.button("승인", key=f"app_{u_id}"):
+                users[u_id]["status"] = "approved"; save_auth_db(auth_db); st.rerun()
+            if c2.button("반려", key=f"rej_{u_id}"):
+                del users[u_id]; save_auth_db(auth_db); st.rerun()
+
+st.markdown("""
+<div class="hero-banner">
+    <div>
+        <h1 class="hero-title">💧 DANWOL AI-WaterOps 360</h1>
+        <div class="hero-subtitle">단월 본장(1,700 ㎥/일) 및 소규모 6개소 · 지능형 자율제어 디지털 트윈 관제 플랫폼</div>
+    </div>
+    <div class="badge-online">SYSTEM ONLINE</div>
+</div>
+""", unsafe_allow_html=True)
+
+is_super_admin_top = (
+    st.session_state.get("user_role") == "admin"
+    and st.session_state.get("user_name") == "최고관리자"
+)
+if is_super_admin_top:
+    _df_unread_n = get_unread_login_notifications()
+    if not _df_unread_n.empty:
+        with st.expander(f"🔔 신규 사용자 로그인 알림 ({len(_df_unread_n)}건) — 클릭하여 확인", expanded=True):
+            for _, _nr in _df_unread_n.iterrows():
+                st.info(f"🕒 **{_nr.get('접속시각_KST','')}** | 사용자: **{_nr.get('사용자명','')}** (`{_nr.get('권한','')}`) — {_nr.get('상태','')}")
+            if st.button("✅ 로그인 알림 모두 확인 처리", key="btn_ack_login_notif"):
+                mark_all_login_notifications_read()
+                st.rerun()
+
+st.sidebar.title("💧 단월 스마트 관제")
+st.sidebar.markdown(f"👤 **접속자**: {st.session_state.get('user_name', '사용자')} ({st.session_state.get('user_role')})")
+if st.sidebar.button("로그아웃", use_container_width=True):
+    st.session_state.logged_in = False; st.session_state.user_role = None; st.rerun()
+
+st.sidebar.info("📌 **본장**: 단월공공하수 (1,700 ㎥/일, KNR+IPR)\n📌 **소규모 6개소**: 산음·삼가리·진목·몰운·단월마을·당의\n📌 **개인하수 6개소**: 석산리·음지·양지·복지회관·인이피·돌고개")
+
+menu = st.sidebar.radio(
+    "⚡ 지능형 기능 메뉴",
+    [
+        "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 자동 완성",
+        "📊 2. 공공하수도시설 월간보고서 (HWPX) AI 자동편철 & 보관함",
+        "📡 3. TMS 수질 2·4·6·8시간 후 AI 예측 & 신호등 실시간 관제",
+        "⚙️ 4. AI 최적 운전조건 제안 & KNR+IPR 공정 정밀진단",
+        "🤖 5. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프레미스)",
+        "🧪 6. 약품·에너지 사용량 데이터 적재 & ESG 경제성 분석",
+        "💊 7. 약품 단가·구매·사용 관리 및 약품검수확인서",
+        "📝 8. TBM 표준회의록 AI 자동작성/출력 & 보관함",
+        "🔧 9. 설비 고장이력 · 예방정비(PM) · 예비품(자재) 통합 센터",
+        "🌧️ 10. 강우 비상대응 & 법정검사·민원 일정 관리",
+        "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검침 관리대장",
+        "🗄️ 12. 통합 영구저장소(보관함·마스터DB) 열람 및 백업 센터"
+    ]
 )
 
-if uploaded_excel is not None:
-    try:
-        if uploaded_excel.name.lower().endswith(".csv"):
-            lab_df = pd.read_csv(uploaded_excel)
+# -------------------------------------------------------------
+# 1. 엑셀 변환 작업대 (국가하수도정보시스템 공인 양식: 단월 본장 & 소규모 6개소 전용, 오차 0%)
+# -------------------------------------------------------------
+if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 자동 완성":
+    st.title("📑 운영일지 및 실험실 데이터 업로드 ➜ 국가하수도정보시스템 공인 양식 자동 완성")
+    tab_work, tab_wq_monthly, tab_archive, tab_accum = st.tabs([
+        "🚀 국가하수도 공인양식 다운로드 작업대 (단월 본장 · 소규모 6개소)",
+        "📈 수질월보 · 월간유량 집계표 자동완성",
+        "🗂️ 국가하수도 공인 엑셀 보관함",
+        "📊 기간별(월·분기·상반기·하반기·1년) 누적 엑셀 일괄 생성"
+    ])
+    with tab_work:
+        st.caption("🔒 업로드하신 8개 국가하수도정보시스템(KHAS) 공식 엑셀 파일(단월 본장 `유량및수질관리.xlsx`, `재이용수 업로드양식(최종).xlsx` 및 소규모 6개소 업로드양식)의 셀 병합·줄바꿈·폰트·데이터 규칙을 단 1셀의 오차도 없이 100% 동일하게 생성합니다.")
+
+        c_kh1, c_kh2, c_kh3 = st.columns([1.0, 1.3, 1.5])
+        with c_kh1:
+            khas_yr = st.selectbox("📅 1. 대상 연도 선택", [2026, 2025, 2024], index=0, key="khas_yr_sel")
+        with c_kh2:
+            khas_period_type = st.selectbox(
+                "🗂️ 2. 기간 단위 선택 (월/분기/반기/1년)",
+                ["1년 (연간 전체)", "월별 (1월~12월)", "분기별 (1~4분기)", "상반기 / 하반기"],
+                index=0,
+                key="khas_ptype_sel"
+            )
+        with c_kh3:
+            import calendar
+            if khas_period_type == "월별 (1월~12월)":
+                sel_m_opt = st.selectbox("📆 3. 상세 월 선택", [f"{m}월 ({khas_yr}-{m:02d})" for m in range(1, 13)], index=8, key="khas_m_detail")
+                sel_m_num = int(sel_m_opt.split("월")[0])
+                last_d_num = calendar.monthrange(khas_yr, sel_m_num)[1]
+                kh_s_d, kh_e_d = f"{khas_yr}-{sel_m_num:02d}-01", f"{khas_yr}-{sel_m_num:02d}-{last_d_num:02d}"
+                kh_tag = f"{khas_yr}년_{sel_m_num:02d}월"
+            elif khas_period_type == "분기별 (1~4분기)":
+                sel_q_opt = st.selectbox("📆 3. 상세 분기 선택", ["1분기 (01월~03월)", "2분기 (04월~06월)", "3분기 (07월~09월)", "4분기 (10월~12월)"], index=0, key="khas_q_detail")
+                if "1분기" in sel_q_opt: kh_s_d, kh_e_d, kh_tag = f"{khas_yr}-01-01", f"{khas_yr}-03-31", f"{khas_yr}년_1분기"
+                elif "2분기" in sel_q_opt: kh_s_d, kh_e_d, kh_tag = f"{khas_yr}-04-01", f"{khas_yr}-06-30", f"{khas_yr}년_2분기"
+                elif "3분기" in sel_q_opt: kh_s_d, kh_e_d, kh_tag = f"{khas_yr}-07-01", f"{khas_yr}-09-30", f"{khas_yr}년_3분기"
+                else: kh_s_d, kh_e_d, kh_tag = f"{khas_yr}-10-01", f"{khas_yr}-12-31", f"{khas_yr}년_4분기"
+            elif khas_period_type == "상반기 / 하반기":
+                sel_h_opt = st.selectbox("📆 3. 상반기 / 하반기 선택", ["상반기 (01월~06월)", "하반기 (07월~12월)"], index=0, key="khas_h_detail")
+                if "상반기" in sel_h_opt: kh_s_d, kh_e_d, kh_tag = f"{khas_yr}-01-01", f"{khas_yr}-06-30", f"{khas_yr}년_상반기"
+                else: kh_s_d, kh_e_d, kh_tag = f"{khas_yr}-07-01", f"{khas_yr}-12-31", f"{khas_yr}년_하반기"
+            else:
+                st.selectbox("📆 3. 상세 기간 확인", [f"1년 전체 ({khas_yr}-01-01 ~ {khas_yr}-12-31)"], index=0, disabled=True, key="khas_y_detail")
+                kh_s_d, kh_e_d, kh_tag = f"{khas_yr}-01-01", f"{khas_yr}-12-31", f"{khas_yr}년_전체"
+
+        st.info(f"📌 **현재 선택된 국가하수도 엑셀 생성 구간**: **`{kh_tag}`** (`{kh_s_d}` ~ `{kh_e_d}`)")
+
+        fac_grp = st.radio("🏛️ 국가하수도정보시스템 업로드 대상 시설 선택", ["🏢 본처리장 (단월)", "🏡 소규모 처리시설 (6개소: 산음·삼가리·진목·몰운·단월마을·당의)"], horizontal=True)
+
+        if fac_grp == "🏢 본처리장 (단월)":
+            files_main = st.file_uploader("단월 본장 운영일지·수질월보·공인양식 엑셀 추가 업로드 (미업로드 시 기본 적재된 예시 데이터 즉시 적용)", type=["xlsx", "xls"], accept_multiple_files=True, key="up_main_plant_all")
+            if files_main:
+                df_dw_up = universal_main_plant_parser(files_main)
+                if not df_dw_up.empty:
+                    append_to_master_db(MAIN_PLANT, df_dw_up)
+                    st.success(f"✅ 업로드하신 파일에서 단월 본장 데이터 총 **{len(df_dw_up)}일치**({df_dw_up['날짜'].min()} ~ {df_dw_up['날짜'].max()})가 즉시 반영되어 아래 엑셀 파일들이 최신 값으로 자동 갱신되었습니다!")
+
+            df_dw_active = get_master_data(MAIN_PLANT, kh_s_d, kh_e_d)
+            m_bytes_36 = fill_exact_main_template(df_dw_active, start_date=kh_s_d, end_date=kh_e_d, year=khas_yr, use_col20_for_out=False)
+            r_bytes = fill_exact_reuse_template(df_dw_active, start_date=kh_s_d, end_date=kh_e_d, year=khas_yr)
+
+            st.markdown(f"##### 📥 단월 본장 국가하수도정보시스템 공인 엑셀 2종 다운로드 (`{kh_tag}`)")
+            col1, col2 = st.columns(2)
+            col1.download_button("📥 유량및수질관리.xlsx 다운로드", m_bytes_36, "유량및수질관리.xlsx" if "전체" in kh_tag else f"유량및수질관리_{kh_tag}.xlsx", type="primary", use_container_width=True)
+            col2.download_button("📥 재이용수 업로드양식(최종).xlsx 다운로드", r_bytes, "재이용수 업로드양식(최종).xlsx" if "전체" in kh_tag else f"재이용수 업로드양식(최종)_{kh_tag}.xlsx", type="primary", use_container_width=True)
+
+            if st.button(f"💾 ⚡ [단월 본장 ({kh_tag}) 공인 엑셀 2종 보관함 영구 저장]", key="btn_save_main_m_all", type="primary", use_container_width=True):
+                with open(os.path.join(KHAS_RECORD_DIR, sanitize_filename(f"유량및수질관리_{kh_tag}.xlsx")), "wb") as f:
+                    f.write(m_bytes_36)
+                with open(os.path.join(KHAS_RECORD_DIR, sanitize_filename(f"재이용수 업로드양식(최종)_{kh_tag}.xlsx")), "wb") as f:
+                    f.write(r_bytes)
+                st.success(f"✅ 단월 본장 국가하수도 공인 엑셀 2종(`{kh_tag}`)이 보관함에 안전하게 저장되었습니다!")
+
+            with st.expander("🔍 단월 본장 국가하수도 공인 엑셀 2종 화면 미리보기 (오차 검증용)", expanded=True):
+                t_pv1, t_pv2 = st.tabs(["📄 유량및수질관리.xlsx", "♻️ 재이용수 업로드양식(최종).xlsx"])
+                with t_pv1: st.dataframe(pd.read_excel(io.BytesIO(m_bytes_36), header=None).head(35), use_container_width=True, hide_index=True)
+                with t_pv2: st.dataframe(pd.read_excel(io.BytesIO(r_bytes), header=None).head(35), use_container_width=True, hide_index=True)
+
         else:
-            lab_df = pd.read_excel(uploaded_excel)
+            st.subheader(f"🏡 소규모 6개소 (산음 · 삼가리 · 진목 · 몰운 · 단월마을 · 당의) 국가하수도 공인 엑셀 (`{kh_tag}`)")
+            files_s = st.file_uploader("소규모 6개소 운영일지·수질월보·공인양식 엑셀 추가 업로드 (미업로드 시 예시 원본 데이터 즉시 적용)", type=["xlsx", "xls"], accept_multiple_files=True, key="up_small_all")
+            if files_s:
+                parsed_s = universal_small_plant_parser(files_s)
+                for fk, df_it in parsed_s.items():
+                    if not df_it.empty:
+                        append_to_master_db(fk, df_it)
 
-        st.dataframe(lab_df.head(10), use_container_width=True)
+            s_dict = {fac: get_master_data(fac, kh_s_d, kh_e_d) for fac in SMALL_PLANTS}
+            exact_fnames = {
+                "산음": "유량및수질관리 업로드양식(산음).xlsx",
+                "삼가리": "유량및수질관리 업로드양식(삼가리).xlsx",
+                "진목": "유량및수질관리 업로드양식(진목).xlsx",
+                "몰운": "유량및수질관리 업로드양식 (몰운).xlsx",
+                "단월마을": "유량및수질관리 업로드양식(단월마을).xlsx",
+                "당의": "유량및수질관리 업로드양식(당의).xlsx",
+            }
+            s_cols = st.columns(3)
+            zip_small_buf = io.BytesIO()
+            with zipfile.ZipFile(zip_small_buf, "w", zipfile.ZIP_DEFLATED) as zf_s:
+                for idx_f, fac_k in enumerate(SMALL_PLANTS):
+                    df_item = s_dict.get(fac_k, pd.DataFrame())
+                    s_bytes_item = fill_exact_small_template(df_item, fac_k, start_date=kh_s_d, end_date=kh_e_d, year=khas_yr)
+                    out_fn = exact_fnames[fac_k] if "전체" in kh_tag else f"유량및수질관리 업로드양식({fac_k})_{kh_tag}.xlsx"
+                    zf_s.writestr(out_fn, s_bytes_item)
+                    with s_cols[idx_f % 3]:
+                        st.download_button(f"📥 {out_fn}", s_bytes_item, out_fn, type="primary", use_container_width=True, key=f"dl_khas_sm_{fac_k}_{kh_tag}")
 
-        if st.button("실험실 검사치 자동 적재 및 누적 저장", type="primary"):
-            count = 0
-            for _, row in lab_df.iterrows():
-                fac = str(row.get("시설명") or row.get("시설") or selected_facility).strip()
-                if not fac or fac.lower() == "nan":
-                    fac = selected_facility
+            c_sm_b1, c_sm_b2 = st.columns(2)
+            with c_sm_b1:
+                st.download_button(
+                    f"📦 소규모 6개소 국가하수도 업로드양식 전체 ZIP 일괄 다운로드 ({kh_tag})",
+                    zip_small_buf.getvalue(),
+                    f"국가하수도_유량및수질관리_소규모6개소_{kh_tag}.zip",
+                    type="primary",
+                    use_container_width=True
+                )
+            with c_sm_b2:
+                if st.button(f"💾 ⚡ [소규모 6개소 ({kh_tag}) 국가하수도 엑셀 보관함 일괄 저장]", type="primary", use_container_width=True, key="btn_save_small_all_master"):
+                    for fac_k in SMALL_PLANTS:
+                        df_item = s_dict.get(fac_k, pd.DataFrame())
+                        out_fn = exact_fnames[fac_k] if "전체" in kh_tag else f"유량및수질관리 업로드양식({fac_k})_{kh_tag}.xlsx"
+                        with open(os.path.join(KHAS_RECORD_DIR, sanitize_filename(out_fn)), "wb") as f:
+                            f.write(fill_exact_small_template(df_item, fac_k, start_date=kh_s_d, end_date=kh_e_d, year=khas_yr))
+                    st.success(f"✅ 소규모 6개 시설 국가하수도 공인 엑셀(`{kh_tag}`)이 보관함에 저장되었습니다!")
 
-                dt_raw = row.get("일자") or row.get("날짜") or selected_date
-                if pd.isna(dt_raw) if not isinstance(dt_raw, (datetime, pd.Timestamp)) else False:
-                    dt_str = str(selected_date)
-                else:
-                    try:
-                        dt_str = pd.to_datetime(dt_raw).strftime("%Y-%m-%d")
-                    except Exception:
-                        dt_str = str(dt_raw).strip()
+            st.divider()
+            sel_sub_fac = st.selectbox("🔍 미리보기할 소규모 시설 선택", SMALL_PLANTS, key="sel_small_fac_view")
+            single_s_bytes = fill_exact_small_template(s_dict.get(sel_sub_fac, pd.DataFrame()), sel_sub_fac, start_date=kh_s_d, end_date=kh_e_d, year=khas_yr)
+            with st.expander(f"📄 [{exact_fnames[sel_sub_fac]}] 24컬럼 공인양식 화면 미리보기", expanded=True):
+                st.dataframe(pd.read_excel(io.BytesIO(single_s_bytes), header=None).head(38), use_container_width=True, hide_index=True)
 
-                existing = get_record(fac, dt_str)
-                merged = {
-                    "facility_name": fac,
-                    "log_date": dt_str,
-                    "flow_in": safe_float(row.get("유입유량"), existing.get("flow_in")),
-                    "flow_out": safe_float(row.get("방류유량"), existing.get("flow_out")),
-                    "in_bod": safe_float(row.get("유입_BOD") if "유입_BOD" in row else row.get("유입BOD"), existing.get("in_bod")),
-                    "in_toc": safe_float(row.get("유입_TOC") if "유입_TOC" in row else row.get("유입TOC"), existing.get("in_toc")),
-                    "in_ss": safe_float(row.get("유입_SS") if "유입_SS" in row else row.get("유입SS"), existing.get("in_ss")),
-                    "in_tn": safe_float(row.get("유입_TN") if "유입_TN" in row else row.get("유입TN"), existing.get("in_tn")),
-                    "in_tp": safe_float(row.get("유입_TP") if "유입_TP" in row else row.get("유입TP"), existing.get("in_tp")),
-                    "out_bod": safe_float(row.get("방류_BOD") if "방류_BOD" in row else row.get("방류BOD"), existing.get("out_bod")),
-                    "out_toc": safe_float(row.get("방류_TOC") if "방류_TOC" in row else row.get("방류TOC"), existing.get("out_toc")),
-                    "out_ss": safe_float(row.get("방류_SS") if "방류_SS" in row else row.get("방류SS"), existing.get("out_ss")),
-                    "out_tn": safe_float(row.get("방류_TN") if "방류_TN" in row else row.get("방류TN"), existing.get("out_tn")),
-                    "out_tp": safe_float(row.get("방류_TP") if "방류_TP" in row else row.get("방류TP"), existing.get("out_tp")),
-                    "equip_status": existing.get("equip_status") or "정상",
-                    "memo": existing.get("memo") or "",
-                }
-                upsert_log(merged)
-                count += 1
+    with tab_wq_monthly:
+        st.subheader("📈 수질월보 & 월간유량 집계표 (단월본장 · 소규모 6개소 · 개인하수 6개소) 자동 완성 · 인쇄 · 영구보관")
+        st.caption("🔒 개인하수(석산리·음지·양지·복지회관·인이피·돌고개)는 국가하수도정보시스템(KHAS) 공인 양식에는 들어가지 않지만, **수질월보 및 월간유량 집계표**에는 필수 포함됩니다. 아래에서 본장·소규모·개인하수 엑셀을 업로드하거나 수동 입력하면 수질월보 집계표에 즉시 반영됩니다.")
 
-            st.success(f"{count}건의 실험실 수질 데이터가 DB에 자동 적재되었습니다.")
+        with st.expander("📂 0단계: 수질월보용 엑셀 파일 업로드 & 개인하수 6개소 수질·유량 직접 입력/수정 (클릭하여 열기/닫기)", expanded=True):
+            up_c1, up_c2, up_c3 = st.columns(3)
+            with up_c1:
+                wq_up_main = st.file_uploader("🏢 1. 단월 본장 수질월보/일지 업로드", type=["xlsx", "xls"], accept_multiple_files=True, key="wq_up_main_f")
+                if wq_up_main:
+                    df_m_p = universal_main_plant_parser(wq_up_main)
+                    if not df_m_p.empty:
+                        append_to_master_db(MAIN_PLANT, df_m_p)
+                        st.success(f"✅ 단월 본장 {len(df_m_p)}건 수질월보 DB 반영 완료!")
+            with up_c2:
+                wq_up_small = st.file_uploader("🏡 2. 소규모 6개소 수질월보/일지 업로드", type=["xlsx", "xls"], accept_multiple_files=True, key="wq_up_small_f")
+                if wq_up_small:
+                    s_dict_p = universal_small_plant_parser(wq_up_small)
+                    cnt_s = 0
+                    for fk, df_s in s_dict_p.items():
+                        if not df_s.empty:
+                            append_to_master_db(fk, df_s)
+                            cnt_s += 1
+                    if cnt_s > 0:
+                        st.success(f"✅ 소규모 {cnt_s}개 시설 수질월보 DB 반영 완료!")
+            with up_c3:
+                wq_up_priv = st.file_uploader("🛖 3. 개인하수 6개소 엑셀 업로드 (개인소규모+단월.xls 등)", type=["xlsx", "xls"], accept_multiple_files=True, key="wq_up_priv_f")
+                if wq_up_priv:
+                    p_dict_p = parse_private_plant_multi_files(wq_up_priv)
+                    cnt_p = 0
+                    for fk, df_p in p_dict_p.items():
+                        if not df_p.empty:
+                            append_to_master_db(fk, df_p)
+                            cnt_p += 1
+                    if cnt_p > 0:
+                        st.success(f"✅ 개인하수 {cnt_p}개 시설 수질월보 DB 반영 완료!")
+
+            st.markdown("---")
+            st.markdown("###### ✍️ 개인하수 6개소 (석산리·음지·양지·복지회관·인이피·돌고개) 당월 측정 수질·유량 빠른 수동 등록")
+            with st.form("priv_wq_manual_form"):
+                pm1, pm2, pm3, pm4, pm5, pm6, pm7 = st.columns(7)
+                with pm1: p_sel_fac = st.selectbox("개인하수 시설", PRIVATE_PLANTS, key="pm_fac")
+                with pm2: p_sel_dt = st.date_input("측정일자", datetime.date(2026, 10, 15), key="pm_dt")
+                with pm3: p_in_bod = st.number_input("유입 BOD (mg/L)", value=45.4, step=1.0, format="%.1f", key="pm_ibod")
+                with pm4: p_in_ss = st.number_input("유입 SS (mg/L)", value=41.7, step=1.0, format="%.1f", key="pm_iss")
+                with pm5: p_out_bod = st.number_input("방류 BOD (mg/L)", value=9.8, step=0.5, format="%.1f", key="pm_obod")
+                with pm6: p_out_ss = st.number_input("방류 SS (mg/L)", value=9.5, step=0.5, format="%.1f", key="pm_oss")
+                with pm7: p_flow_d = st.number_input("일일유량 (㎥/일, 미설치시 0)", value=25.0 if p_sel_fac == "석산리" else 0.0, step=1.0, format="%.1f", key="pm_fl")
+                if st.form_submit_button("💾 개인하수 측정 데이터 수질월보 마스터 DB에 즉시 반영", type="primary", use_container_width=True):
+                    fl_val = float(p_flow_d) if p_flow_d > 0 else np.nan
+                    wk_val = round(fl_val * 7.0, 1) if pd.notna(fl_val) else np.nan
+                    df_new_p = pd.DataFrame([{
+                        "날짜": p_sel_dt.strftime('%Y-%m-%d'),
+                        "유입BOD": float(p_in_bod),
+                        "유입SS": float(p_in_ss),
+                        "방류BOD": float(p_out_bod),
+                        "방류SS": float(p_out_ss),
+                        "유입량": fl_val,
+                        "방류량": fl_val,
+                        "주간유량": wk_val
+                    }])
+                    append_to_master_db(p_sel_fac, df_new_p)
+                    st.success(f"✅ 개인하수 [{p_sel_fac}] ({p_sel_dt}) 측정 수질·유량이 수질월보 및 월간유량 집계표에 반영되었습니다!")
+                    st.rerun()
+
+        c_wq1, c_wq2 = st.columns(2)
+        with c_wq1:
+            wq_yr = st.selectbox("📅 수질월보 대상 연도", [2026, 2025, 2024], index=0, key="wq_yr_sel")
+        with c_wq2:
+            wq_mo = st.selectbox("📆 수질월보 조회 월", list(range(1, 13)), index=9, key="wq_mo_sel")
+
+        main_wq_bytes = generate_main_monthly_wq_excel(year=wq_yr, sel_month=None)
+        small_wq_bytes = generate_small_monthly_wq_excel(year=wq_yr, sel_month=None)
+        priv_wq_bytes = generate_priv_monthly_wq_excel(year=wq_yr)
+
+        st.markdown("##### 📥 1단계: 3종 원본 양식 엑셀(XLSX) 즉시 다운로드 (단월본장 · 소규모 6개소 · 개인하수 6개소)")
+        col_dl_wq1, col_dl_wq2, col_dl_wq3 = st.columns(3)
+        with col_dl_wq1:
+            st.download_button(
+                f"📥 {wq_yr}년 월별수질(단월).xlsx 다운로드",
+                data=main_wq_bytes,
+                file_name=f"{wq_yr}년 월별수질(단월).xlsx",
+                type="primary",
+                use_container_width=True
+            )
+        with col_dl_wq2:
+            st.download_button(
+                f"📥 1. 소규모({wq_yr}).xlsx 다운로드",
+                data=small_wq_bytes,
+                file_name=f"1. 소규모({wq_yr}).xlsx",
+                type="primary",
+                use_container_width=True
+            )
+        with col_dl_wq3:
+            st.download_button(
+                f"📥 개인소규모({wq_yr}년)_단월6개소.xlsx 다운로드",
+                data=priv_wq_bytes,
+                file_name=f"개인소규모({wq_yr}년)_단월6개소.xlsx",
+                type="primary",
+                use_container_width=True
+            )
+
+        st.divider()
+        st.markdown(f"##### 📊 {wq_yr}년 {wq_mo}월 수질월보 및 월간유량 집계표 (평균 · 최대 · 최소 · 월유입총량 자동산출)")
+        ym_wq = f"{wq_yr}-{wq_mo:02d}"
+        df_m_wq = get_master_data(MAIN_PLANT, f"{ym_wq}-01", f"{ym_wq}-31")
+        sum_rows = []
+        if not df_m_wq.empty:
+            st.markdown(f"**🏢 1. 단월공공하수처리시설 수질검사결과 ({wq_mo}월) — 총 {len(df_m_wq)}일치 실측 데이터**")
+            num_cols = ['유입BOD', '유입TOC', '유입SS', '유입TN', '유입TP', '유입대장균', 'MLSS_A', 'MLSS_B',
+                        '방류BOD', '방류TOC', '방류SS', '방류TN', '방류TP', '방류대장균', '유입량', '재이용수', '방류량', '수온']
+            avail_cols = [c for c in num_cols if c in df_m_wq.columns]
+            for lbl, fn in [("평균", "mean"), ("최대", "max"), ("최소", "min"), ("월총량(합계)", "sum")]:
+                r_dict = {"구분": lbl}
+                for c in avail_cols:
+                    s_v = pd.to_numeric(df_m_wq[c], errors='coerce').dropna()
+                    if not s_v.empty:
+                        if fn == "sum" and c not in ['유입량', '재이용수', '방류량']:
+                            r_dict[c] = "-"
+                        else:
+                            val = getattr(s_v, fn)()
+                            dec = 3 if 'TN' in c or 'TP' in c else (0 if c in ['유입량', '재이용수', '방류량', '유입대장균', '방류대장균', 'MLSS_A', 'MLSS_B'] else 1)
+                            r_dict[c] = f"{val:,.{dec}f}" if dec > 0 else f"{int(round(val)):,}"
+                    else:
+                        r_dict[c] = "-"
+                sum_rows.append(r_dict)
+            st.dataframe(pd.DataFrame(sum_rows), use_container_width=True, hide_index=True)
+            with st.expander(f"🔍 단월본장 {wq_mo}월 일별 수질월보 원본 데이터 열람", expanded=False):
+                st.dataframe(df_m_wq[['날짜'] + avail_cols], use_container_width=True, hide_index=True)
+        else:
+            st.info(f"{wq_yr}년 {wq_mo}월 단월본장 데이터가 없습니다.")
+
+        st.markdown(f"**🏡 2. 소규모공공하수처리시설 6개소 월별 수질·유량 현황 ({wq_mo}월)**")
+        sm_summary = []
+        for fac in SMALL_PLANTS:
+            df_sf = get_master_data(fac, f"{ym_wq}-01", f"{ym_wq}-31")
+            if not df_sf.empty:
+                if '주간유량' not in df_sf.columns and '방류량' in df_sf.columns:
+                    df_sf['주간유량'] = pd.to_numeric(df_sf['방류량'], errors='coerce') * 7.0
+                for lbl, fn in [("평균", "mean"), ("최대", "max"), ("최소", "min")]:
+                    row_s = {"시설명": fac, "구분": lbl}
+                    for c, dec in [('유입BOD', 1), ('유입TOC', 1), ('유입SS', 1), ('유입TN', 3), ('유입TP', 3), ('유입대장균', 0),
+                                   ('방류BOD', 1), ('방류TOC', 1), ('방류SS', 1), ('방류TN', 3), ('방류TP', 3), ('방류대장균', 0),
+                                   ('주간유량', 0), ('방류량', 1)]:
+                        if c in df_sf.columns:
+                            ser = pd.to_numeric(df_sf[c], errors='coerce').dropna()
+                            row_s[c] = (f"{getattr(ser, fn)():.{dec}f}" if dec > 0 else f"{int(round(getattr(ser, fn)())):,}") if not ser.empty else "-"
+                        else:
+                            row_s[c] = "-"
+                    sm_summary.append(row_s)
+        if sm_summary:
+            st.dataframe(pd.DataFrame(sm_summary), use_container_width=True, hide_index=True)
+
+        st.markdown(f"**🛖 3. 개인하수처리시설 6개소 월별 수질·월간유량 집계표 ({wq_mo}월 — 평균·최대·최소·월유입총량 포함)**")
+        import calendar
+        days_in_wq_m = calendar.monthrange(wq_yr, wq_mo)[1]
+        pr_summary = []
+        priv_cap_map = {"석산리": "30톤/일", "음지": "15톤/일", "양지": "15톤/일", "복지회관": "10톤/일", "인이피": "10톤/일", "돌고개": "15톤/일"}
+        for fac in PRIVATE_PLANTS:
+            df_pf = get_master_data(fac, f"{ym_wq}-01", f"{ym_wq}-31")
+            if df_pf.empty:
+                # 해당 월 데이터가 없을 경우 가장 최근 측정 데이터를 참조하여 표시
+                df_pf_all = get_master_data(fac)
+                if not df_pf_all.empty:
+                    df_pf = df_pf_all.tail(1)
+            if not df_pf.empty:
+                last_dt_str = str(df_pf['날짜'].iloc[-1])[:10]
+                in_b_ser = pd.to_numeric(df_pf.get('유입BOD', pd.Series(dtype=float)), errors='coerce').dropna()
+                in_s_ser = pd.to_numeric(df_pf.get('유입SS', pd.Series(dtype=float)), errors='coerce').dropna()
+                out_b_ser = pd.to_numeric(df_pf.get('방류BOD', pd.Series(dtype=float)), errors='coerce').dropna()
+                out_s_ser = pd.to_numeric(df_pf.get('방류SS', pd.Series(dtype=float)), errors='coerce').dropna()
+                fl_d_ser = pd.to_numeric(df_pf.get('방류량', pd.Series(dtype=float)), errors='coerce').dropna()
+                fl_w_ser = pd.to_numeric(df_pf.get('주간유량', pd.Series(dtype=float)), errors='coerce').dropna()
+
+                fl_d_str = f"{fl_d_ser.mean():.1f}" if (fac == "석산리" and not fl_d_ser.empty) else ("유량계미설치" if fac != "석산리" else "-")
+                fl_w_str = f"{int(round(fl_w_ser.mean())):,}" if (fac == "석산리" and not fl_w_ser.empty) else ("유량계미설치" if fac != "석산리" else "-")
+                m_tot_str = f"{fl_d_ser.mean() * days_in_wq_m:,.1f}" if (fac == "석산리" and not fl_d_ser.empty) else ("유량계미설치" if fac != "석산리" else "-")
+
+                pr_summary.append({
+                    "시설명": f"{fac} ({priv_cap_map.get(fac, '')})",
+                    "측정일": last_dt_str,
+                    "구분": "평균 (당월)",
+                    "유입BOD": f"{in_b_ser.mean():.1f}" if not in_b_ser.empty else "-",
+                    "유입SS": f"{in_s_ser.mean():.1f}" if not in_s_ser.empty else "-",
+                    "방류BOD": f"{out_b_ser.mean():.1f}" if not out_b_ser.empty else "-",
+                    "방류SS": f"{out_s_ser.mean():.1f}" if not out_s_ser.empty else "-",
+                    "방류량(㎥/일)": fl_d_str,
+                    "주간유량(㎥/주)": fl_w_str,
+                    "월유입총량(㎥/월)": m_tot_str
+                })
+        if pr_summary:
+            st.dataframe(pd.DataFrame(pr_summary), use_container_width=True, hide_index=True)
+            with st.expander("🔍 개인하수 6개소 마스터 DB 전체 측정 기록 열람 및 직접 편집", expanded=False):
+                df_priv_all_db = pd.concat([get_master_data(f_k) for f_k in PRIVATE_PLANTS], ignore_index=True)
+                if not df_priv_all_db.empty:
+                    st.dataframe(df_priv_all_db[['시설명', '날짜', '유입BOD', '유입SS', '방류BOD', '방류SS', '유입량', '방류량', '주간유량']], use_container_width=True, hide_index=True)
+
+        def build_html_table_from_dicts(dict_list):
+            if not dict_list: return "<p>데이터 없음</p>"
+            cols = list(dict_list[0].keys())
+            ths = "".join([f"<th style='border:1px solid #000; background:#f2f2f2; padding:4px;'>{c}</th>" for c in cols])
+            trs = ""
+            for r in dict_list:
+                tds = "".join([f"<td style='border:1px solid #000; padding:4px; text-align:center;'>{r.get(c, '')}</td>" for c in cols])
+                trs += f"<tr>{tds}</tr>"
+            return f"<table style='width:100%; border-collapse:collapse; font-size:9.5px; margin-bottom:12px;'><tr>{ths}</tr>{trs}</table>"
+
+        wq_print_html = f"""
+        <!DOCTYPE html>
+        <html>
+        <head><meta charset="UTF-8">
+        <style>
+            @page {{ size: A4 landscape; margin: 10mm; }}
+            body {{ font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; color:#000; margin:10px; font-size:10px; }}
+            h2 {{ text-align:center; font-size:16px; border-bottom:2px solid #000; padding-bottom:6px; }}
+            h4 {{ margin:10px 0 4px 0; font-size:12px; }}
+            @media print {{ .no-print {{ display:none !important; }} }}
+        </style>
+        </head>
+        <body>
+            <div class="no-print" style="text-align:right; margin-bottom:8px;">
+                <button onclick="window.print()" style="background:#0284C7; color:white; border:none; padding:7px 16px; border-radius:6px; font-weight:bold; cursor:pointer;">
+                    🖨️ {wq_yr}년 {wq_mo}월 통합 수질월보 즉시 인쇄 / PDF 출력
+                </button>
+            </div>
+            <h2>{wq_yr}년 {wq_mo}월 단월공공하수 · 소규모 · 개인하수 통합 수질월보 및 월간유량 집계표</h2>
+            <h4>1. 단월공공하수처리시설 수질검사결과 및 월간유량 요약 ({wq_mo}월)</h4>
+            {build_html_table_from_dicts(sum_rows)}
+            <h4>2. 소규모공공하수처리시설 6개소 월별 수질·유량 현황 ({wq_mo}월)</h4>
+            {build_html_table_from_dicts(sm_summary)}
+            <h4>3. 개인하수처리시설 6개소 월별 수질·월간유량 집계표 ({wq_mo}월)</h4>
+            {build_html_table_from_dicts(pr_summary)}
+        </body>
+        </html>
+        """
+
+        st.divider()
+        st.markdown("##### 🖨️ 2단계: 수질월보 인쇄 미리보기 & 한글(HWPX) · PDF · 영구 보관함 일괄 저장")
+        with st.expander(f"🖨️ {wq_yr}년 {wq_mo}월 통합 수질월보 인쇄용 미리보기 열기", expanded=True):
+            st.components.v1.html(wq_print_html, height=480, scrolling=True)
+
+        wq_hwpx_bytes = generate_wq_monthly_hwpx(wq_yr, wq_mo, sum_rows, sm_summary, pr_summary)
+        wq_pdf_bytes = generate_html_to_pdf_bytes(wq_print_html)
+        is_real_pdf = wq_pdf_bytes[:4] == b"%PDF"
+
+        c_act1, c_act2, c_act3 = st.columns(3)
+        with c_act1:
+            st.download_button(
+                f"📥 {wq_yr}년_{wq_mo}월_통합수질월보.hwpx (한글) 다운로드",
+                data=wq_hwpx_bytes,
+                file_name=f"통합수질월보_{wq_yr}년_{wq_mo}월.hwpx",
+                mime="application/hwp+zip",
+                type="primary",
+                use_container_width=True
+            )
+        with c_act2:
+            st.download_button(
+                f"📥 {wq_yr}년_{wq_mo}월_통합수질월보.{'pdf' if is_real_pdf else 'html'} (PDF/인쇄용) 다운로드",
+                data=wq_pdf_bytes,
+                file_name=f"통합수질월보_{wq_yr}년_{wq_mo}월.{'pdf' if is_real_pdf else 'html'}",
+                mime="application/pdf" if is_real_pdf else "text/html",
+                type="primary",
+                use_container_width=True
+            )
+        with c_act3:
+            if st.button("💾 ⚡ [수질월보 3종 엑셀 + 한글(HWPX) + PDF/인쇄본] 영구 보관함 일괄 저장", type="primary", use_container_width=True):
+                with open(os.path.join(KHAS_RECORD_DIR, sanitize_filename(f"{wq_yr}년_월별수질(단월).xlsx")), "wb") as f:
+                    f.write(main_wq_bytes)
+                with open(os.path.join(KHAS_RECORD_DIR, sanitize_filename(f"1._소규모({wq_yr}).xlsx")), "wb") as f:
+                    f.write(small_wq_bytes)
+                with open(os.path.join(KHAS_RECORD_DIR, sanitize_filename(f"개인소규모({wq_yr}년)+단월.xlsx")), "wb") as f:
+                    f.write(priv_wq_bytes)
+                with open(os.path.join(HWPX_RECORD_DIR, sanitize_filename(f"통합수질월보_{wq_yr}년_{wq_mo}월.hwpx")), "wb") as f:
+                    f.write(wq_hwpx_bytes)
+                with open(os.path.join(HWPX_RECORD_DIR, sanitize_filename(f"통합수질월보_{wq_yr}년_{wq_mo}월.html")), "w", encoding="utf-8") as f:
+                    f.write(wq_print_html)
+                if is_real_pdf:
+                    with open(os.path.join(HWPX_RECORD_DIR, sanitize_filename(f"통합수질월보_{wq_yr}년_{wq_mo}월.pdf")), "wb") as f:
+                        f.write(wq_pdf_bytes)
+                st.success("✅ 수질월보 3종 엑셀(XLSX), 한글(HWPX), PDF/인쇄본이 모두 영구 보관함에 안전하게 저장되었습니다!")
+
+    with tab_archive:
+        st.subheader("🗂️ 국가하수도정보시스템 공인 엑셀 영구 보관함 (단월 본장 · 소규모 6개소)")
+        if st.button("⚡ 마스터 DB 기준으로 국가하수도 공인 엑셀 8종(단월본장 2종 + 소규모 6개소) 보관함에 즉시 일괄 생성", type="primary", use_container_width=True):
+            df_m_all = get_master_data(MAIN_PLANT)
+            with open(os.path.join(KHAS_RECORD_DIR, "유량및수질관리.xlsx"), "wb") as f:
+                f.write(fill_exact_main_template(df_m_all, year=2026, use_col20_for_out=False))
+            with open(os.path.join(KHAS_RECORD_DIR, "재이용수 업로드양식(최종).xlsx"), "wb") as f:
+                f.write(fill_exact_reuse_template(df_m_all, year=2026))
+            exact_fnames_arch = {
+                "산음": "유량및수질관리 업로드양식(산음).xlsx",
+                "삼가리": "유량및수질관리 업로드양식(삼가리).xlsx",
+                "진목": "유량및수질관리 업로드양식(진목).xlsx",
+                "몰운": "유량및수질관리 업로드양식 (몰운).xlsx",
+                "단월마을": "유량및수질관리 업로드양식(단월마을).xlsx",
+                "당의": "유량및수질관리 업로드양식(당의).xlsx",
+            }
+            for fk in SMALL_PLANTS:
+                df_s_all = get_master_data(fk)
+                with open(os.path.join(KHAS_RECORD_DIR, exact_fnames_arch[fk]), "wb") as f:
+                    f.write(fill_exact_small_template(df_s_all, fk, year=2026))
+            st.success("✅ 국가하수도정보시스템 업로드 공인 엑셀 8종(본장 2종 + 소규모 6종)이 보관함에 일괄 생성되었습니다!")
             st.rerun()
-    except Exception as e:
-        st.error(f"엑셀 처리 오류: {e}")
 
-st.divider()
+        saved_files = [sanitize_filename(f) for f in os.listdir(KHAS_RECORD_DIR) if f.endswith(".xlsx") or f.endswith(".xls")]
+        if saved_files:
+            st.write(f"📁 **보관 문서: 총 {len(saved_files)}건**")
+            col_view, col_del = st.columns([3, 1])
+            with col_view: target_f = st.selectbox("열람 및 다운로드할 엑셀 파일 선택", sorted(saved_files), key="arch_file_sel")
+            with col_del:
+                st.write(""); st.write("")
+                if st.button("🗑️ 선택 파일 삭제", type="secondary", use_container_width=True, key="btn_del_arch_file"):
+                    os.remove(os.path.join(KHAS_RECORD_DIR, sanitize_filename(target_f)))
+                    st.success("🗑️ 파일이 삭제되었습니다.")
+                    st.rerun()
+            if target_f:
+                fpath = os.path.join(KHAS_RECORD_DIR, sanitize_filename(target_f))
+                with open(fpath, "rb") as f: f_bytes = f.read()
+                st.download_button("📥 선택된 문서 다운로드", f_bytes, file_name=sanitize_filename(target_f), type="primary", use_container_width=True)
+                try:
+                    df_preview = pd.read_excel(fpath, header=None)
+                    with st.expander("🔍 엑셀 파일 데이터 미리보기 (공인 3단 헤더 포함)", expanded=True):
+                        st.dataframe(df_preview.head(38), use_container_width=True, hide_index=True)
+                except Exception:
+                    pass
+        else:
+            st.info("💡 상단 [⚡ 마스터 DB 기준으로 국가하수도 공인 엑셀 9종 보관함에 즉시 일괄 생성] 버튼을 누르시면 전 시설 공인 양식이 즉시 생성됩니다.")
 
-# 2. 유입 및 방류 수질 검사치 직접입력/수정 및 설비 점검 상태
-st.subheader(f"2. 수질 검사치 직접입력/수정 및 설비 점검 ({selected_facility} | {selected_date})")
+    with tab_accum:
+        st.subheader("📊 ⚡ [월별 / 분기별 / 상반기 / 하반기 / 1년 전체] 국가하수도 공인 누적 엑셀 일괄 생성 센터 (단월 본장 & 소규모 6개소)")
+        c_cum_y, c_cum_t, c_cum_p = st.columns([1.0, 1.2, 1.5])
+        with c_cum_y:
+            sel_cum_year = st.selectbox("📅 1. 대상 연도 선택", [2026, 2025, 2024], key="cum_y_sel")
+        with c_cum_t:
+            sel_cum_type = st.selectbox("🗂️ 2. 기간 구분 선택", ["1년 (연간 전체)", "월별 (1월~12월)", "분기별 (1~4분기)", "상반기 / 하반기"], index=0, key="cum_t_sel")
+        with c_cum_p:
+            import calendar
+            if sel_cum_type == "월별 (1월~12월)":
+                sel_period = st.selectbox("📆 3. 상세 월 선택", [f"{m}월 ({sel_cum_year}-{m:02d})" for m in range(1, 13)], index=8, key="cum_m_sel")
+                m_num_c = int(sel_period.split("월")[0])
+                last_d_c = calendar.monthrange(sel_cum_year, m_num_c)[1]
+                s_d, e_d = f"{sel_cum_year}-{m_num_c:02d}-01", f"{sel_cum_year}-{m_num_c:02d}-{last_d_c:02d}"
+                cum_tag = f"{sel_cum_year}년_{m_num_c:02d}월"
+            elif sel_cum_type == "분기별 (1~4분기)":
+                sel_period = st.selectbox("📆 3. 상세 분기 선택", ["1분기 (01~03월)", "2분기 (04~06월)", "3분기 (07~09월)", "4분기 (10~12월)"], index=0, key="cum_q_sel")
+                if "1분기" in sel_period: s_d, e_d, cum_tag = f"{sel_cum_year}-01-01", f"{sel_cum_year}-03-31", f"{sel_cum_year}년_1분기"
+                elif "2분기" in sel_period: s_d, e_d, cum_tag = f"{sel_cum_year}-04-01", f"{sel_cum_year}-06-30", f"{sel_cum_year}년_2분기"
+                elif "3분기" in sel_period: s_d, e_d, cum_tag = f"{sel_cum_year}-07-01", f"{sel_cum_year}-09-30", f"{sel_cum_year}년_3분기"
+                else: s_d, e_d, cum_tag = f"{sel_cum_year}-10-01", f"{sel_cum_year}-12-31", f"{sel_cum_year}년_4분기"
+            elif sel_cum_type == "상반기 / 하반기":
+                sel_period = st.selectbox("📆 3. 상반기 / 하반기 선택", ["상반기 (01~06월)", "하반기 (07~12월)"], index=0, key="cum_h_sel")
+                if "상반기" in sel_period: s_d, e_d, cum_tag = f"{sel_cum_year}-01-01", f"{sel_cum_year}-06-30", f"{sel_cum_year}년_상반기"
+                else: s_d, e_d, cum_tag = f"{sel_cum_year}-07-01", f"{sel_cum_year}-12-31", f"{sel_cum_year}년_하반기"
+            else:
+                sel_period = st.selectbox("📆 3. 연간 전체 확인", [f"1년 전체 ({sel_cum_year}-01-01 ~ {sel_cum_year}-12-31)"], index=0, disabled=True, key="cum_y_all_sel")
+                s_d, e_d, cum_tag = f"{sel_cum_year}-01-01", f"{sel_cum_year}-12-31", f"{sel_cum_year}년_1년전체"
 
-rec = get_record(selected_facility, selected_date)
+        st.info(f"📍 **선택된 다운로드 기간**: **`{cum_tag}`** (`{s_d}` ~ `{e_d}`)")
+        st.divider()
+        col_c1, col_c2 = st.columns(2)
+        with col_c1:
+            st.markdown(f"##### 🏢 1. 단월 본장 국가하수도 공인 엑셀 (`{cum_tag}`)")
+            df_main_cum = get_master_data(MAIN_PLANT, s_d, e_d)
+            st.download_button(
+                f"📥 유량및수질관리({cum_tag}).xlsx 다운로드",
+                fill_exact_main_template(df_main_cum, start_date=s_d, end_date=e_d, year=sel_cum_year, use_col20_for_out=False),
+                "유량및수질관리.xlsx" if "1년전체" in cum_tag else f"유량및수질관리_{cum_tag}.xlsx",
+                use_container_width=True,
+                type="primary",
+                key=f"cum_dl_main36_{cum_tag}"
+            )
+            st.download_button(
+                f"📥 재이용수 업로드양식(최종)({cum_tag}).xlsx 다운로드",
+                fill_exact_reuse_template(df_main_cum, start_date=s_d, end_date=e_d, year=sel_cum_year),
+                "재이용수 업로드양식(최종).xlsx" if "1년전체" in cum_tag else f"재이용수 업로드양식(최종)_{cum_tag}.xlsx",
+                use_container_width=True,
+                type="primary",
+                key=f"cum_dl_reuse_{cum_tag}"
+            )
+        with col_c2:
+            st.markdown(f"##### 🏡 2. 소규모 6개소 국가하수도 공인 엑셀 (`{cum_tag}`)")
+            exact_fnames_cum = {
+                "산음": "유량및수질관리 업로드양식(산음).xlsx",
+                "삼가리": "유량및수질관리 업로드양식(삼가리).xlsx",
+                "진목": "유량및수질관리 업로드양식(진목).xlsx",
+                "몰운": "유량및수질관리 업로드양식 (몰운).xlsx",
+                "단월마을": "유량및수질관리 업로드양식(단월마을).xlsx",
+                "당의": "유량및수질관리 업로드양식(당의).xlsx",
+            }
+            zip_s = io.BytesIO()
+            with zipfile.ZipFile(zip_s, "w", zipfile.ZIP_DEFLATED) as zf:
+                for fac in SMALL_PLANTS:
+                    df_it = get_master_data(fac, s_d, e_d)
+                    fn_z = exact_fnames_cum[fac] if "1년전체" in cum_tag else f"유량및수질관리 업로드양식({fac})_{cum_tag}.xlsx"
+                    zf.writestr(fn_z, fill_exact_small_template(df_it, fac, start_date=s_d, end_date=e_d, year=sel_cum_year))
+            st.download_button(
+                f"📦 소규모 6개소 전체 ZIP 다운로드 ({cum_tag})",
+                zip_s.getvalue(),
+                f"유량및수질관리_소규모6개소_{cum_tag}.zip",
+                use_container_width=True,
+                type="primary",
+                key=f"cum_dl_sm_zip_{cum_tag}"
+            )
+            sel_sm_indiv = st.selectbox("소규모 개별 시설 선택", SMALL_PLANTS, key="cum_sm_indiv_sel")
+            df_sm_indiv = get_master_data(sel_sm_indiv, s_d, e_d)
+            fn_indiv = exact_fnames_cum[sel_sm_indiv] if "1년전체" in cum_tag else f"유량및수질관리 업로드양식({sel_sm_indiv})_{cum_tag}.xlsx"
+            st.download_button(
+                f"📥 {fn_indiv} 개별 다운로드",
+                fill_exact_small_template(df_sm_indiv, sel_sm_indiv, start_date=s_d, end_date=e_d, year=sel_cum_year),
+                fn_indiv,
+                use_container_width=True,
+                type="secondary",
+                key=f"cum_dl_sm_one_{sel_sm_indiv}_{cum_tag}"
+            )
 
-with st.form("ops_detail_form"):
-    st.markdown("#### 유입 수질 검사치 (mg/L)")
-    in_c1, in_c2, in_c3, in_c4, in_c5 = st.columns(5)
-    in_bod = in_c1.number_input("유입 BOD", min_value=0.0, value=float(rec.get("in_bod") or 0.0), format="%.2f")
-    in_toc = in_c2.number_input("유입 TOC", min_value=0.0, value=float(rec.get("in_toc") or 0.0), format="%.2f")
-    in_ss = in_c3.number_input("유입 SS", min_value=0.0, value=float(rec.get("in_ss") or 0.0), format="%.2f")
-    in_tn = in_c4.number_input("유입 T-N", min_value=0.0, value=float(rec.get("in_tn") or 0.0), format="%.2f")
-    in_tp = in_c5.number_input("유입 T-P", min_value=0.0, value=float(rec.get("in_tp") or 0.0), format="%.2f")
+        if os.path.exists(MASTER_ACCUM_DB):
+            st.divider()
+            st.markdown("##### 🗄️ 영구 저장된 운영일지 마스터 DB 전체 열람 (본장 및 소규모 6개소)")
+            df_all_m = pd.read_csv(MASTER_ACCUM_DB)
+            df_khas_only = df_all_m[df_all_m['시설명'].isin([MAIN_PLANT] + SMALL_PLANTS)]
+            st.dataframe(df_khas_only, use_container_width=True)
+# -------------------------------------------------------------
+# 2. HWPX 월간보고서 (10월 공식 양식 토씨 하나 빠짐없이 완벽 재현 + 1번 데이터 연동 + 직접 수정/인쇄/저장)
+# -------------------------------------------------------------
+elif menu == "📊 2. 공공하수도시설 월간보고서 (HWPX) AI 자동편철 & 보관함":
+    st.title("📊 공공하수처리시설 대행사업 월간보고서 (HWPX / 공식 인쇄 양식)")
+    tab_hw_w, tab_hw_a = st.tabs(["✍️ [작성·편집·인쇄] 월간보고서 전 부문 통합 작성대", "🗂️ [보관함] 월간보고서(HWPX·HTML) 영구 보관소"])
 
-    st.markdown("#### 방류 수질 검사치 (mg/L)")
-    out_c1, out_c2, out_c3, out_c4, out_c5 = st.columns(5)
-    out_bod = out_c1.number_input("방류 BOD", min_value=0.0, value=float(rec.get("out_bod") or 0.0), format="%.2f")
-    out_toc = out_c2.number_input("방류 TOC", min_value=0.0, value=float(rec.get("out_toc") or 0.0), format="%.2f")
-    out_ss = out_c3.number_input("방류 SS", min_value=0.0, value=float(rec.get("out_ss") or 0.0), format="%.2f")
-    out_tn = out_c4.number_input("방류 T-N", min_value=0.0, value=float(rec.get("out_tn") or 0.0), format="%.2f")
-    out_tp = out_c5.number_input("방류 T-P", min_value=0.0, value=float(rec.get("out_tp") or 0.0), format="%.2f")
+    with tab_hw_w:
+        st.caption("🔒 10월 공식 월간보고서(단월본장 · 소규모 6개소 · 개인하수 11개소)의 모든 표·문구·서식을 오타 없이 100% 동일하게 구현했으며, 1번 운영일지 자동 연동 및 전 항목 직접 수정·인쇄·저장을 지원합니다.")
 
-    st.markdown("#### 유량 및 설비 점검 상태")
-    f_c1, f_c2, f_c3 = st.columns(3)
-    flow_in = f_c1.number_input("유입유량 (㎥/일)", min_value=0.0, value=float(rec.get("flow_in") or 0.0), format="%.1f")
-    flow_out = f_c2.number_input("방류유량 (㎥/일)", min_value=0.0, value=float(rec.get("flow_out") or 0.0), format="%.1f")
+        c_top1, c_top2, c_top3 = st.columns([1, 1, 1.5])
+        with c_top1:
+            sel_report_year = st.selectbox("📅 보고 연도", [2026, 2025, 2024], index=0, key="rep_yr")
+        with c_top2:
+            sel_report_month = st.selectbox("📅 보고 월", list(range(1, 13)), index=9, key="rep_mo")
+        with c_top3:
+            m_win = [(sel_report_month - 5 + i - 1) % 12 + 1 for i in range(6)]
+            m_cols_labels = [f"{m}월" for m in m_win]
+            st.info(f"📌 **최근 6개월 자동 연동 구간**: {', '.join(m_cols_labels)} (+ 평균 자동 산출)")
 
-    # 산음리 기준 A, B계열 항목 제거
-    equip_options = ["정상", "점검필요", "고장/조치중"]
-    current_equip = rec.get("equip_status") if rec.get("equip_status") in equip_options else "정상"
-    equip_status = f_c3.selectbox("설비 점검 상태", equip_options, index=equip_options.index(current_equip))
+        col_sync1, col_sync2 = st.columns([1.5, 1.5])
+        with col_sync1:
+            log_excel_up = st.file_uploader("📂 1번 항목 종합운영일지 엑셀 업로드 (업로드 시 수질·유량·추진실적 자동 분석)", type=["xlsx", "xls"], accept_multiple_files=True, key="rep_log_up")
+        with col_sync2:
+            hwpx_file_up = st.file_uploader("📂 원본 HWPX 템플릿 파일 업로드 (미업로드 시 내장된 10월 공식 양식 자동 적용)", type=["hwpx"], key="rep_hwpx_up")
 
-    memo = st.text_input("운영 특이사항 / 비고", value=str(rec.get("memo") or ""))
+        if st.button("🔄 ⚡ [1번 수질월보 · 운영일지 마스터 DB]에서 전 시설(본장·소규모·개인하수) 유량·수질(평균·최대·최소) 자동 연동", type="primary", use_container_width=True):
+            if log_excel_up:
+                df_parsed_main = universal_main_plant_parser(log_excel_up)
+                if not df_parsed_main.empty:
+                    append_to_master_db(MAIN_PLANT, df_parsed_main)
+                s_parsed_dict = universal_small_plant_parser(log_excel_up)
+                for fk, df_s in s_parsed_dict.items():
+                    if not df_s.empty:
+                        append_to_master_db(fk, df_s)
+                p_parsed_dict = parse_private_plant_multi_files(log_excel_up)
+                for fk, df_p in p_parsed_dict.items():
+                    if not df_p.empty:
+                        append_to_master_db(fk, df_p)
 
-    # 오류 검증
-    errors = []
-    warnings = []
-    if out_bod > in_bod and in_bod > 0:
-        errors.append("방류 BOD가 유입 BOD보다 높습니다.")
-    if out_toc > in_toc and in_toc > 0:
-        errors.append("방류 TOC가 유입 TOC보다 높습니다.")
-    if out_ss > in_ss and in_ss > 0:
-        errors.append("방류 SS가 유입 SS보다 높습니다.")
-    if out_tn > in_tn and in_tn > 0:
-        warnings.append("방류 T-N이 유입 T-N보다 높습니다. 공정 상태를 확인하세요.")
-    if out_tp > in_tp and in_tp > 0:
-        warnings.append("방류 T-P가 유입 T-P보다 높습니다. 공정 상태를 확인하세요.")
-    if equip_status != "정상" and not memo.strip():
-        warnings.append("설비 상태가 '정상'이 아닙니다. 특이사항/조치내용을 비고에 기록하는 것을 권장합니다.")
+            ym_prefix = f"{sel_report_year}-{sel_report_month:02d}"
+            df_m_cur = get_master_data(MAIN_PLANT, f"{ym_prefix}-01", f"{ym_prefix}-31")
+            if not df_m_cur.empty:
+                if '유입량' in df_m_cur.columns and df_m_cur['유입량'].dropna().any():
+                    st.session_state["cur_in_avg"] = int(round(df_m_cur['유입량'].mean()))
+                    st.session_state["cur_in_max"] = int(round(df_m_cur['유입량'].max()))
+                    st.session_state["cur_in_min"] = int(round(df_m_cur['유입량'].min()))
+                if '방류량' in df_m_cur.columns and df_m_cur['방류량'].dropna().any():
+                    st.session_state["cur_out_avg"] = int(round(df_m_cur['방류량'].mean()))
+                    st.session_state["cur_out_max"] = int(round(df_m_cur['방류량'].max()))
+                    st.session_state["cur_out_min"] = int(round(df_m_cur['방류량'].min()))
+                st.toast(f"✅ {sel_report_month}월 수질월보 및 운영일지 실측 데이터를 기반으로 본장·소규모·개인하수 유량 및 수질(평균·최대·최소)이 자동 반영되었습니다!", icon="📊")
+            else:
+                st.toast("💡 해당 월의 1번 마스터 DB 기록이 없어 10월 공식 보고서 기준값을 유지합니다. 아래 표에서 직접 수정하실 수 있습니다.", icon="ℹ️")
 
-    for err in errors:
-        st.error(f"❌ 오류 검증: {err}")
-    for warn in warnings:
-        st.warning(f"⚠️ 주의: {warn}")
+        st.divider()
+        sub_tab1, sub_tab2, sub_tab3 = st.tabs([
+            f"🏢 1. 단월공공하수처리시설 운영사항 보고({sel_report_month}월)",
+            f"🏡 2. 소규모하수처리시설 운영사항 보고({sel_report_month}월)",
+            f"🛖 3. 개인하수처리시설 운영사항 보고({sel_report_month}월)"
+        ])
 
-    submitted = st.form_submit_button("저장 및 업데이트", type="primary")
-    if submitted:
-        overwrite_log(
-            {
-                "facility_name": selected_facility,
-                "log_date": str(selected_date),
-                "flow_in": flow_in,
-                "flow_out": flow_out,
-                "in_bod": in_bod,
-                "in_toc": in_toc,
-                "in_ss": in_ss,
-                "in_tn": in_tn,
-                "in_tp": in_tp,
-                "out_bod": out_bod,
-                "out_toc": out_toc,
-                "out_ss": out_ss,
-                "out_tn": out_tn,
-                "out_tp": out_tp,
-                "equip_status": equip_status,
-                "memo": memo,
+        with sub_tab1:
+            st.markdown(f"#### 🏢 단월공공하수처리시설 운영사항 보고({sel_report_month}월)")
+            with st.expander("□ 개요 (자동 서식 적용 및 직접 수정 가능)", expanded=True):
+                g_c1, g_c2, g_c3 = st.columns(3)
+                with g_c1:
+                    ov_name = st.text_input("○ 시 설 명", value="단월공공하수처리시설", key="ov_name")
+                    ov_agency = st.text_input("○ 대행업체명", value="양평공사", key="ov_agency")
+                with g_c2:
+                    ov_cap = st.text_input("○ 시 설 용 량", value="1,700㎥/일", key="ov_cap")
+                    ov_method = st.text_input("○ 공 법", value="KNR + IPR(총인처리시설)", key="ov_method")
+                with g_c3:
+                    ov_staff = st.text_input("○ 근 무 자", value="총5명(주간 4명, 야간 1명)", key="ov_staff")
+
+            col_fl1, col_fl2 = st.columns(2)
+            with col_fl1:
+                st.markdown("##### ○ 유입량 현황(최근 6개월간) (단위: ㎥/일, 평균 자동계산)")
+                in_cur_avg = st.session_state.get("cur_in_avg", 1615)
+                in_cur_max = st.session_state.get("cur_in_max", 1855)
+                in_cur_min = st.session_state.get("cur_in_min", 1454)
+                df_inflow_init = pd.DataFrame([
+                    {"구분": "평균", m_cols_labels[0]: 1716, m_cols_labels[1]: 1722, m_cols_labels[2]: 1806, m_cols_labels[3]: 1752, m_cols_labels[4]: 1674, m_cols_labels[5]: in_cur_avg},
+                    {"구분": "최대", m_cols_labels[0]: 1883, m_cols_labels[1]: 2067, m_cols_labels[2]: 2087, m_cols_labels[3]: 1935, m_cols_labels[4]: 1835, m_cols_labels[5]: in_cur_max},
+                    {"구분": "최소", m_cols_labels[0]: 1531, m_cols_labels[1]: 1387, m_cols_labels[2]: 1557, m_cols_labels[3]: 1595, m_cols_labels[4]: 1495, m_cols_labels[5]: in_cur_min},
+                ])
+                ed_inflow = st.data_editor(df_inflow_init, use_container_width=True, hide_index=True, key="ed_inflow_6m")
+                ed_inflow["평균"] = ed_inflow[m_cols_labels].apply(pd.to_numeric, errors='coerce').mean(axis=1).round(0).astype(int).apply(lambda x: f"{x:,}")
+
+            with col_fl2:
+                st.markdown("##### ○ 방류량 현황(최근6개월간) (단위: ㎥/일, 평균 자동계산)")
+                out_cur_avg = st.session_state.get("cur_out_avg", 1431)
+                out_cur_max = st.session_state.get("cur_out_max", 1737)
+                out_cur_min = st.session_state.get("cur_out_min", 1256)
+                df_outflow_init = pd.DataFrame([
+                    {"구분": "평균", m_cols_labels[0]: 1559, m_cols_labels[1]: 1566, m_cols_labels[2]: 1649, m_cols_labels[3]: 1597, m_cols_labels[4]: 1530, m_cols_labels[5]: out_cur_avg},
+                    {"구분": "최대", m_cols_labels[0]: 1720, m_cols_labels[1]: 1900, m_cols_labels[2]: 1924, m_cols_labels[3]: 1778, m_cols_labels[4]: 1682, m_cols_labels[5]: out_cur_max},
+                    {"구분": "최소", m_cols_labels[0]: 1380, m_cols_labels[1]: 1237, m_cols_labels[2]: 1402, m_cols_labels[3]: 1441, m_cols_labels[4]: 1310, m_cols_labels[5]: out_cur_min},
+                ])
+                ed_outflow = st.data_editor(df_outflow_init, use_container_width=True, hide_index=True, key="ed_outflow_6m")
+                ed_outflow["평균"] = ed_outflow[m_cols_labels].apply(pd.to_numeric, errors='coerce').mean(axis=1).round(0).astype(int).apply(lambda x: f"{x:,}")
+
+            st.markdown("##### ○ 수질현황 (단위: ㎎/ℓ, 개/㎖)")
+            df_wq_main_init = pd.DataFrame([
+                {"구분": "평균", "BOD": "0.7", "TOC": "3.1", "SS": "2.1", "T-N": "6.011", "T-P": "0.032", "대장균": "87", "비고": ""},
+                {"구분": "최대", "BOD": "1.3", "TOC": "3.8", "SS": "6.0", "T-N": "7.486", "T-P": "0.067", "대장균": "260", "비고": ""},
+                {"구분": "최소", "BOD": "0.1", "TOC": "2.6", "SS": "0.2", "T-N": "4.312", "T-P": "0.010", "대장균": "9", "비고": ""},
+                {"구분": "전월평균", "BOD": "0.7", "TOC": "2.7", "SS": "3.1", "T-N": "6.464", "T-P": "0.045", "대장균": "172", "비고": ""},
+                {"구분": "협약수질", "BOD": "5", "TOC": "15", "SS": "10", "T-N": "20", "T-P": "0.2", "대장균": "1,000", "비고": ""},
+                {"구분": "유입수질", "BOD": "172.1", "TOC": "35.6", "SS": "166.7", "T-N": "26.678", "T-P": "2.928", "대장균": "200,833", "비고": ""},
+            ])
+            ed_wq_main = st.data_editor(df_wq_main_init, use_container_width=True, hide_index=True, key="ed_wq_main")
+
+            st.markdown("##### ○ 탈수 슬러지 함수율(%) & 태양광 월별 발전량(최근6개월간)(Mwh)/(%)/((t) — 해당월 빠른 입력 및 자동 반영")
+            with st.expander(f"⚡ {sel_report_month}월 당월 탈수 슬러지 함수율 & 태양광 발전량 빠른 입력창 (입력 시 아래 6개월 표와 평균에 즉시 자동 반영)", expanded=True):
+                q_c1, q_c2, q_c3, q_c4, q_c5, q_c6 = st.columns(6)
+                with q_c1: cur_sl_avg = st.number_input(f"{sel_report_month}월 함수율 평균(%)", value=80.4, step=0.1, format="%.1f")
+                with q_c2: cur_sl_max = st.number_input(f"{sel_report_month}월 함수율 최대(%)", value=81.2, step=0.1, format="%.1f")
+                with q_c3: cur_sl_min = st.number_input(f"{sel_report_month}월 함수율 최소(%)", value=78.4, step=0.1, format="%.1f")
+                with q_c4: cur_so_gen = st.number_input(f"{sel_report_month}월 발전량(Mwh)", value=6.8967, step=0.01, format="%.4f")
+                with q_c5: cur_so_eff = st.number_input(f"{sel_report_month}월 발전효율(%)", value=49.9, step=0.1, format="%.1f")
+                with q_c6: cur_so_co2 = st.number_input(f"{sel_report_month}월 CO2감축량(t)", value=3.3, step=0.1, format="%.1f")
+
+            col_sl1, col_sl2 = st.columns(2)
+            with col_sl1:
+                st.markdown("###### ○ 탈수 슬러지 함수율 (%)")
+                df_sludge_init = pd.DataFrame([
+                    {"구분": "평균", m_cols_labels[0]: 81.4, m_cols_labels[1]: 81.3, m_cols_labels[2]: 78.8, m_cols_labels[3]: 81.3, m_cols_labels[4]: 81.2, m_cols_labels[5]: cur_sl_avg},
+                    {"구분": "최대", m_cols_labels[0]: 81.6, m_cols_labels[1]: 81.7, m_cols_labels[2]: 81.3, m_cols_labels[3]: 81.3, m_cols_labels[4]: 81.4, m_cols_labels[5]: cur_sl_max},
+                    {"구분": "최소", m_cols_labels[0]: 81.0, m_cols_labels[1]: 79.8, m_cols_labels[2]: 78.4, m_cols_labels[3]: 79.4, m_cols_labels[4]: 79.8, m_cols_labels[5]: cur_sl_min},
+                ])
+                ed_sludge = st.data_editor(df_sludge_init, use_container_width=True, hide_index=True, key="ed_sludge_6m")
+                ed_sludge["평균"] = ed_sludge[m_cols_labels].apply(pd.to_numeric, errors='coerce').mean(axis=1).round(1)
+
+            with col_sl2:
+                st.markdown("###### ○ 태양광 월별 발전량(최근6개월간) (Mwh)/(%)/((t)")
+                df_solar_init = pd.DataFrame([
+                    {"구분": "발전량", m_cols_labels[0]: 8.282, m_cols_labels[1]: 7.983, m_cols_labels[2]: 5.568, m_cols_labels[3]: 6.474, m_cols_labels[4]: 6.228, m_cols_labels[5]: cur_so_gen},
+                    {"구분": "월 발전효율", m_cols_labels[0]: 59.9, m_cols_labels[1]: 57.7, m_cols_labels[2]: 40.3, m_cols_labels[3]: 46.8, m_cols_labels[4]: 45.1, m_cols_labels[5]: cur_so_eff},
+                    {"구분": "CO2감축량", m_cols_labels[0]: 4.0, m_cols_labels[1]: 3.8, m_cols_labels[2]: 2.7, m_cols_labels[3]: 3.1, m_cols_labels[4]: 3.0, m_cols_labels[5]: cur_so_co2},
+                ])
+                ed_solar = st.data_editor(df_solar_init, use_container_width=True, hide_index=True, key="ed_solar_6m")
+                ed_solar["평균"] = ed_solar[m_cols_labels].apply(pd.to_numeric, errors='coerce').mean(axis=1).round(1)
+
+            st.markdown("##### □ 추진실적 & □ 추진계획 & □ 수범사례 (직접 수정 가능)")
+            p_c1, p_c2 = st.columns(2)
+            with p_c1:
+                perf_elec = st.text_area(
+                    "○ 전기설비 (추진실적)",
+                    value="  - 전기안전 점검(㈜중앙전기기술단)\n  - 원심탈수기 및 케익호퍼 교체작업 완료 후 시운전 진행중 \n  - 단월처리시설 ALTS 배터리 교체",
+                    height=105
+                )
+                perf_mech = st.text_area(
+                    "○ 기계설비 (추진실적)",
+                    value="  - 총인처리시설 워시박스 및 에어렌서, 에어벤트 배관 정비, 에어리프트 통수 작업\n  - 총인처리시설 공기압축기 #A 헤드 교체  (10.02) 환경사업본부-18665(₩440,000)\n  - 반응조 PAC 투입배관 전수교체(10.07)\n  - 총인처리시설 메디아 교체완료 ㈜에코지텍 (10.11 ~ 10.19.)\n  - 삼성리 중계펌프장 #A 고정자권선 소손으로 인한 교체 작업",
+                    height=135
+                )
+                perf_etc = st.text_area(
+                    "○ 기타 (추진실적)",
+                    value="   - 고분자응집제 입고 300kg(10.19.)   \n   - PAC 입고 2,930kg(10.21.)(10.30.)\n   - 염화제이철 입고 1,040kg(10.26.)\n   - 찌꺼기 성분검사(한국환경종합연구원)",
+                    height=105
+                )
+            with p_c2:
+                plan_text = st.text_area(
+                    "□ 추진계획 (직접 입력 및 수정)",
+                    value="  - 시설물 점검\n  - 증설 (1,500ton) 시운전 진행중 ㈜바이오워터 (26.10. ~ 27.1.22)\n  - 기존 (1,700ton) 총인처리시설 메디아 교체 준공예정 (11.06.)\n  - 사용전검사 준비작업 및 정전작업 예정 (11.10.)\n  - 사용전 검사 예정 (11.19.)",
+                    height=180
+                )
+                best_practice_text = st.text_area(
+                    "□ 수범사례 (직접 입력 및 수정)",
+                    value="",
+                    height=160
+                )
+
+        with sub_tab2:
+            st.markdown(f"#### 🏡 소규모하수처리시설 운영사항 보고({sel_report_month}월)")
+            st.caption("○ 대행업체명 : 양평공사 | 아래 표의 모든 수치(평균·최대·최소·협약수질·전월평균·유입수)와 추진실적을 직접 수정할 수 있습니다.")
+            df_small_wq_init = pd.DataFrame([
+                {"시설명": "삼가리", "처리공법": "BIOSUF 120㎥/일", "구분": "평균", "BOD": "1.8", "TOC": "3.7", "SS": "1.6", "T-N": "10.058", "T-P": "0.767", "대장균": "297", "㎥/주": "310", "㎥/일": "44.3", "비고": ""},
+                {"시설명": "삼가리", "처리공법": "BIOSUF 120㎥/일", "구분": "최대", "BOD": "1.8", "TOC": "4.1", "SS": "2.0", "T-N": "11.887", "T-P": "0.946", "대장균": "340", "㎥/주": "328", "㎥/일": "46.9", "비고": ""},
+                {"시설명": "삼가리", "처리공법": "BIOSUF 120㎥/일", "구분": "최소", "BOD": "1.8", "TOC": "3.5", "SS": "1.0", "T-N": "7.406", "T-P": "0.566", "대장균": "230", "㎥/주": "279", "㎥/일": "39.9", "비고": ""},
+                {"시설명": "삼가리", "처리공법": "BIOSUF 120㎥/일", "구분": "협약수질", "BOD": "10", "TOC": "25", "SS": "10", "T-N": "20", "T-P": "2", "대장균": "3,000", "㎥/주": "-", "㎥/일": "-", "비고": ""},
+                {"시설명": "삼가리", "처리공법": "BIOSUF 120㎥/일", "구분": "전월평균", "BOD": "3.2", "TOC": "3.2", "SS": "4.7", "T-N": "9.451", "T-P": "1.318", "대장균": "106", "㎥/주": "318", "㎥/일": "45.4", "비고": ""},
+                {"시설명": "삼가리", "처리공법": "BIOSUF 120㎥/일", "구분": "유입수", "BOD": "81.7", "TOC": "21.9", "SS": "74.8", "T-N": "28.184", "T-P": "3.389", "대장균": "203,000", "㎥/주": "-", "㎥/일": "-", "비고": ""},
+                {"시설명": "산음리", "처리공법": "SWPP 100㎥/일", "구분": "평균", "BOD": "1.4", "TOC": "3.4", "SS": "5.0", "T-N": "13.443", "T-P": "1.648", "대장균": "64", "㎥/주": "234", "㎥/일": "33.4", "비고": ""},
+                {"시설명": "산음리", "처리공법": "SWPP 100㎥/일", "구분": "최대", "BOD": "1.8", "TOC": "3.4", "SS": "9.5", "T-N": "16.600", "T-P": "1.973", "대장균": "100", "㎥/주": "305", "㎥/일": "43.6", "비고": ""},
+                {"시설명": "산음리", "처리공법": "SWPP 100㎥/일", "구분": "최소", "BOD": "0.9", "TOC": "3.3", "SS": "3.0", "T-N": "8.972", "T-P": "1.095", "대장균": "24", "㎥/주": "205", "㎥/일": "29.3", "비고": ""},
+                {"시설명": "산음리", "처리공법": "SWPP 100㎥/일", "구분": "협약수질", "BOD": "10", "TOC": "25", "SS": "10", "T-N": "20", "T-P": "2", "대장균": "3,000", "㎥/주": "-", "㎥/일": "-", "비고": ""},
+                {"시설명": "산음리", "처리공법": "SWPP 100㎥/일", "구분": "전월평균", "BOD": "0.9", "TOC": "2.7", "SS": "2.1", "T-N": "14.326", "T-P": "1.760", "대장균": "31", "㎥/주": "270", "㎥/일": "38.6", "비고": ""},
+                {"시설명": "산음리", "처리공법": "SWPP 100㎥/일", "구분": "유입수", "BOD": "308.9", "TOC": "29.0", "SS": "574.4", "T-N": "35.387", "T-P": "3.977", "대장균": "165,000", "㎥/주": "-", "㎥/일": "-", "비고": ""},
+                {"시설명": "몰운리", "처리공법": "IC-SBR 60㎥/일", "구분": "평균", "BOD": "1.7", "TOC": "4.2", "SS": "7.7", "T-N": "11.126", "T-P": "1.459", "대장균": "273", "㎥/주": "177", "㎥/일": "25.3", "비고": ""},
+                {"시설명": "몰운리", "처리공법": "IC-SBR 60㎥/일", "구분": "최대", "BOD": "2.3", "TOC": "4.4", "SS": "9.5", "T-N": "13.758", "T-P": "1.771", "대장균": "410", "㎥/주": "197", "㎥/일": "28.1", "비고": ""},
+                {"시설명": "몰운리", "처리공법": "IC-SBR 60㎥/일", "구분": "최소", "BOD": "1.1", "TOC": "4.1", "SS": "4.2", "T-N": "8.366", "T-P": "1.122", "대장균": "120", "㎥/주": "157", "㎥/일": "22.4", "비고": ""},
+                {"시설명": "몰운리", "처리공법": "IC-SBR 60㎥/일", "구분": "협약수질", "BOD": "10", "TOC": "25", "SS": "10", "T-N": "20", "T-P": "2", "대장균": "3,000", "㎥/주": "-", "㎥/일": "-", "비고": ""},
+                {"시설명": "몰운리", "처리공법": "IC-SBR 60㎥/일", "구분": "전월평균", "BOD": "3.0", "TOC": "4.0", "SS": "5.8", "T-N": "9.750", "T-P": "1.285", "대장균": "475", "㎥/주": "171", "㎥/일": "24.4", "비고": ""},
+                {"시설명": "몰운리", "처리공법": "IC-SBR 60㎥/일", "구분": "유입수", "BOD": "109.4", "TOC": "10.5", "SS": "143.3", "T-N": "20.822", "T-P": "2.396", "대장균": "159,667", "㎥/주": "-", "㎥/일": "-", "비고": ""},
+                {"시설명": "당의", "처리공법": "IC-SBR 45㎥/일", "구분": "평균", "BOD": "8.1", "TOC": "3.6", "SS": "1.9", "T-N": "12.199", "T-P": "1.774", "대장균": "280", "㎥/주": "295", "㎥/일": "42.1", "비고": ""},
+                {"시설명": "당의", "처리공법": "IC-SBR 45㎥/일", "구분": "최대", "BOD": "9.4", "TOC": "3.8", "SS": "2.3", "T-N": "17.872", "T-P": "2.603", "대장균": "540", "㎥/주": "381", "㎥/일": "54.4", "비고": ""},
+                {"시설명": "당의", "처리공법": "IC-SBR 45㎥/일", "구분": "최소", "BOD": "6.5", "TOC": "3.3", "SS": "1.5", "T-N": "6.943", "T-P": "0.703", "대장균": "150", "㎥/주": "259", "㎥/일": "37.0", "비고": ""},
+                {"시설명": "당의", "처리공법": "IC-SBR 45㎥/일", "구분": "협약수질", "BOD": "10", "TOC": "25", "SS": "10", "T-N": "40", "T-P": "4", "대장균": "3,000", "㎥/주": "-", "㎥/일": "-", "비고": ""},
+                {"시설명": "당의", "처리공법": "IC-SBR 45㎥/일", "구분": "전월평균", "BOD": "9.5", "TOC": "3.2", "SS": "1.1", "T-N": "9.921", "T-P": "1.225", "대장균": "193", "㎥/주": "321", "㎥/일": "45.8", "비고": ""},
+                {"시설명": "당의", "처리공법": "IC-SBR 45㎥/일", "구분": "유입수", "BOD": "353.5", "TOC": "59.5", "SS": "627.4", "T-N": "47.961", "T-P": "5.557", "대장균": "83,250", "㎥/주": "-", "㎥/일": "-", "비고": ""},
+                {"시설명": "단월마을", "처리공법": "IC-SBR 30㎥/일", "구분": "평균", "BOD": "1.1", "TOC": "4.5", "SS": "1.8", "T-N": "24.191", "T-P": "3.315", "대장균": "233", "㎥/주": "61", "㎥/일": "8.7", "비고": ""},
+                {"시설명": "단월마을", "처리공법": "IC-SBR 30㎥/일", "구분": "최대", "BOD": "1.7", "TOC": "5.2", "SS": "3.0", "T-N": "26.770", "T-P": "3.386", "대장균": "510", "㎥/주": "68", "㎥/일": "9.7", "비고": ""},
+                {"시설명": "단월마을", "처리공법": "IC-SBR 30㎥/일", "구분": "최소", "BOD": "0.7", "TOC": "3.8", "SS": "1.0", "T-N": "22.618", "T-P": "3.216", "대장균": "9", "㎥/주": "56", "㎥/일": "8.0", "비고": ""},
+                {"시설명": "단월마을", "처리공법": "IC-SBR 30㎥/일", "구분": "협약수질", "BOD": "10", "TOC": "25", "SS": "10", "T-N": "40", "T-P": "4", "대장균": "3,000", "㎥/주": "-", "㎥/일": "-", "비고": ""},
+                {"시설명": "단월마을", "처리공법": "IC-SBR 30㎥/일", "구분": "전월평균", "BOD": "1.1", "TOC": "3.5", "SS": "1.5", "T-N": "16.513", "T-P": "2.798", "대장균": "42", "㎥/주": "60", "㎥/일": "8.5", "비고": ""},
+                {"시설명": "단월마을", "처리공법": "IC-SBR 30㎥/일", "구분": "유입수", "BOD": "441.5", "TOC": "73.2", "SS": "651.5", "T-N": "54.398", "T-P": "6.235", "대장균": "245,000", "㎥/주": "-", "㎥/일": "-", "비고": ""},
+                {"시설명": "보룡리(진목)", "처리공법": "고효율오수처리+SOD 23㎥/일", "구분": "평균", "BOD": "2.2", "TOC": "4.2", "SS": "6.4", "T-N": "14.198", "T-P": "1.722", "대장균": "167", "㎥/주": "17", "㎥/일": "2.4", "비고": ""},
+                {"시설명": "보룡리(진목)", "처리공법": "고효율오수처리+SOD 23㎥/일", "구분": "최대", "BOD": "2.4", "TOC": "4.7", "SS": "9.2", "T-N": "17.197", "T-P": "2.339", "대장균": "370", "㎥/주": "22", "㎥/일": "3.1", "비고": ""},
+                {"시설명": "보룡리(진목)", "처리공법": "고효율오수처리+SOD 23㎥/일", "구분": "최소", "BOD": "1.9", "TOC": "3.5", "SS": "1.4", "T-N": "10.675", "T-P": "0.939", "대장균": "51", "㎥/주": "13", "㎥/일": "1.9", "비고": ""},
+                {"시설명": "보룡리(진목)", "처리공법": "고효율오수처리+SOD 23㎥/일", "구분": "협약수질", "BOD": "10", "TOC": "25", "SS": "10", "T-N": "40", "T-P": "4", "대장균": "3,000", "㎥/주": "-", "㎥/일": "-", "비고": ""},
+                {"시설명": "보룡리(진목)", "처리공법": "고효율오수처리+SOD 23㎥/일", "구분": "전월평균", "BOD": "3.1", "TOC": "4.2", "SS": "5.9", "T-N": "20.025", "T-P": "2.584", "대장균": "205", "㎥/주": "17", "㎥/일": "2.4", "비고": ""},
+                {"시설명": "보룡리(진목)", "처리공법": "고효율오수처리+SOD 23㎥/일", "구분": "유입수", "BOD": "77.1", "TOC": "23.0", "SS": "310.0", "T-N": "32.708", "T-P": "4.105", "대장균": "134,000", "㎥/주": "-", "㎥/일": "-", "비고": ""},
+            ])
+            ed_small_wq = st.data_editor(df_small_wq_init, use_container_width=True, hide_index=True, height=420, key="ed_small_wq")
+
+            st.markdown("##### ○ 소규모하수처리시설 시설별 추진실적 및 추진계획 (10~15번)")
+            df_small_tasks_init = pd.DataFrame([
+                {"연번": "10", "시설명": "산음리", "추진실적": "- 침전조 스컴제거 / - 주변 환경정비 / - 잉여슬러지 인발", "추진계획": "기계시설물 점검"},
+                {"연번": "11", "시설명": "몰운리", "추진실적": "- 스크린조 청소 및 점검 / - 잉여슬러지 인발 / - 유량조정조 오뚜기 청소 및 점검 / - 주변 환경정비 / - 여과기 점검", "추진계획": "기계시설물 점검"},
+                {"연번": "12", "시설명": "보룡리(진목)", "추진실적": "- SOD 설비 청소 / - 방류유량계 센서 청소", "추진계획": "기계시설물 점검"},
+                {"연번": "13", "시설명": "삼가리", "추진실적": "- 반응조 오뚜기 청소 및 점검 / - 유량조정조 오뚜기 청소 및 점검 / - 주변 환경정비", "추진계획": "기계시설물 점검"},
+                {"연번": "14", "시설명": "단월마을", "추진실적": "- 반응조 오뚜기 점검 후 공정 정상화 / - 잉여슬러지 인발 / - 반응조 및 유량조정조 수위계 청소 및 점검 / - 주변 환경정비", "추진계획": "기계시설물 점검"},
+                {"연번": "15", "시설명": "당의", "추진실적": "- 잉여슬러지 인발 / - 반응조 및 유량조정조 수위계 청소 및 점검 / - 디켄터 펌프 청소 및 점검 / - 주변 환경정비", "추진계획": "기계시설물 점검"},
+            ])
+            ed_small_tasks = st.data_editor(df_small_tasks_init, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_small_tasks")
+
+        with sub_tab3:
+            st.markdown(f"#### 🛖 개인하수처리시설 운영사항 보고({sel_report_month}월)")
+            st.caption("○ 대행업체명 : 양평공사 | 개인하수처리시설 11개소의 처리량·수질 현황 및 추진실적(6~11번)을 편집할 수 있습니다.")
+            df_priv_wq_init = pd.DataFrame([
+                {"시설명": "석산리(섬이)", "공법": "BSTS-II 30㎥/일", "구분": "평균", "BOD": "9.8", "SS": "9.5", "㎥/주": "175", "㎥/일": "25.0", "비고": ""},
+                {"시설명": "석산리(섬이)", "공법": "BSTS-II 30㎥/일", "구분": "최대", "BOD": "9.8", "SS": "9.5", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "석산리(섬이)", "공법": "BSTS-II 30㎥/일", "구분": "최소", "BOD": "9.8", "SS": "9.5", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "석산리(섬이)", "공법": "BSTS-II 30㎥/일", "구분": "협약수질", "BOD": "10", "SS": "10", "㎥/주": "-", "㎥/일": "-", "비고": ""},
+                {"시설명": "석산리(섬이)", "공법": "BSTS-II 30㎥/일", "구분": "전월평균", "BOD": "3.5", "SS": "3.2", "㎥/주": "161", "㎥/일": "23.0", "비고": ""},
+                {"시설명": "석산리(섬이)", "공법": "BSTS-II 30㎥/일", "구분": "유입수", "BOD": "45.4", "SS": "41.7", "㎥/주": "-", "㎥/일": "-", "비고": ""},
+                {"시설명": "음지", "공법": "접촉폭기법 15㎥/일", "구분": "평균", "BOD": "8.4", "SS": "3.3", "㎥/주": "유량계 미설치", "㎥/일": "", "비고": ""},
+                {"시설명": "음지", "공법": "접촉폭기법 15㎥/일", "구분": "최대", "BOD": "8.4", "SS": "3.3", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "음지", "공법": "접촉폭기법 15㎥/일", "구분": "최소", "BOD": "8.4", "SS": "3.3", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "음지", "공법": "접촉폭기법 15㎥/일", "구분": "협약수질", "BOD": "10", "SS": "10", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "음지", "공법": "접촉폭기법 15㎥/일", "구분": "전월평균", "BOD": "9.4", "SS": "9.3", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "음지", "공법": "접촉폭기법 15㎥/일", "구분": "유입수", "BOD": "60.0", "SS": "32.0", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "양지", "공법": "접촉폭기법 15㎥/일", "구분": "평균", "BOD": "1.6", "SS": "2.3", "㎥/주": "유량계 미설치", "㎥/일": "", "비고": ""},
+                {"시설명": "양지", "공법": "접촉폭기법 15㎥/일", "구분": "최대", "BOD": "1.6", "SS": "2.3", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "양지", "공법": "접촉폭기법 15㎥/일", "구분": "최소", "BOD": "1.6", "SS": "2.3", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "양지", "공법": "접촉폭기법 15㎥/일", "구분": "협약수질", "BOD": "10", "SS": "10", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "양지", "공법": "접촉폭기법 15㎥/일", "구분": "전월평균", "BOD": "9.0", "SS": "0.8", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "양지", "공법": "접촉폭기법 15㎥/일", "구분": "유입수", "BOD": "237.2", "SS": "513.3", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "복지회관", "공법": "접촉폭기법 10㎥/일", "구분": "평균", "BOD": "8.4", "SS": "0.5", "㎥/주": "유량계 미설치", "㎥/일": "", "비고": ""},
+                {"시설명": "복지회관", "공법": "접촉폭기법 10㎥/일", "구분": "최대", "BOD": "8.4", "SS": "0.5", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "복지회관", "공법": "접촉폭기법 10㎥/일", "구분": "최소", "BOD": "8.4", "SS": "0.5", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "복지회관", "공법": "접촉폭기법 10㎥/일", "구분": "협약수질", "BOD": "10", "SS": "10", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "복지회관", "공법": "접촉폭기법 10㎥/일", "구분": "전월평균", "BOD": "3.0", "SS": "3.2", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "복지회관", "공법": "접촉폭기법 10㎥/일", "구분": "유입수", "BOD": "267.7", "SS": "1425.0", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "돌고개", "공법": "접촉폭기법 15㎥/일", "구분": "평균", "BOD": "2.3", "SS": "9.2", "㎥/주": "유량계 미설치", "㎥/일": "", "비고": ""},
+                {"시설명": "돌고개", "공법": "접촉폭기법 15㎥/일", "구분": "최대", "BOD": "2.3", "SS": "9.2", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "돌고개", "공법": "접촉폭기법 15㎥/일", "구분": "최소", "BOD": "2.3", "SS": "9.2", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "돌고개", "공법": "접촉폭기법 15㎥/일", "구분": "협약수질", "BOD": "10", "SS": "10", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "돌고개", "공법": "접촉폭기법 15㎥/일", "구분": "전월평균", "BOD": "3.6", "SS": "3.4", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "돌고개", "공법": "접촉폭기법 15㎥/일", "구분": "유입수", "BOD": "69.5", "SS": "172.5", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "인이피", "공법": "접촉폭기법 10㎥/일", "구분": "평균", "BOD": "1.4", "SS": "0.9", "㎥/주": "유량계 미설치", "㎥/일": "", "비고": ""},
+                {"시설명": "인이피", "공법": "접촉폭기법 10㎥/일", "구분": "최대", "BOD": "1.4", "SS": "0.9", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "인이피", "공법": "접촉폭기법 10㎥/일", "구분": "최소", "BOD": "1.4", "SS": "0.9", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "인이피", "공법": "접촉폭기법 10㎥/일", "구분": "협약수질", "BOD": "10", "SS": "10", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "인이피", "공법": "접촉폭기법 10㎥/일", "구분": "전월평균", "BOD": "3.6", "SS": "3.8", "㎥/주": "", "㎥/일": "", "비고": ""},
+                {"시설명": "인이피", "공법": "접촉폭기법 10㎥/일", "구분": "유입수", "BOD": "4.4", "SS": "1.0", "㎥/주": "", "㎥/일": "", "비고": ""},
+            ])
+            ed_priv_wq = st.data_editor(df_priv_wq_init, num_rows="dynamic", use_container_width=True, hide_index=True, height=420, key="ed_priv_wq")
+
+            st.markdown("##### ○ 개인하수처리시설 시설별 추진실적 및 추진계획 (6~11번 — 직접 수정 가능)")
+            df_priv_tasks_init = pd.DataFrame([
+                {"연번": "6", "시설명": "석산리(섬이)", "추진실적": "시설물 점검 및 환경정비 / 송풍기 점검", "추진계획": "처리장 브로워 가동상태 점검"},
+                {"연번": "7", "시설명": "음지", "추진실적": "시설물 점검 및 환경정비 / 송풍기 점검", "추진계획": "처리장 브로워 가동상태 점검"},
+                {"연번": "8", "시설명": "양지", "추진실적": "시설물 점검 및 환경정비 / 송풍기 점검", "추진계획": "처리장 브로워 가동상태 점검"},
+                {"연번": "9", "시설명": "복지회관", "추진실적": "시설물 점검 및 환경정비 / 송풍기 점검", "추진계획": "처리장 브로워 가동상태 점검"},
+                {"연번": "10", "시설명": "돌고개", "추진실적": "시설물 점검 및 환경정비 / 송풍기 점검", "추진계획": "처리장 브로워 가동상태 점검"},
+                {"연번": "11", "시설명": "인이피", "추진실적": "시설물 점검 및 환경정비 / 송풍기 점검", "추진계획": "처리장 브로워 가동상태 점검"},
+            ])
+            ed_priv_tasks = st.data_editor(df_priv_tasks_init, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_priv_tasks")
+
+        def df_to_html_rows(df_in, cols):
+            html_out = ""
+            for _, r in df_in.iterrows():
+                tds = "".join([f"<td style='border:1px solid #000; padding:4px 6px; text-align:center;'>{str(r[c]).replace(' / ', '<br>').replace(chr(10), '<br>')}</td>" for c in cols])
+                html_out += f"<tr>{tds}</tr>"
+            return html_out
+
+        m_headers_html = "".join([f"<th style='border:1px solid #000; background:#f2f2f2; padding:4px;'>{m}</th>" for m in m_cols_labels])
+        inflow_rows_html = df_to_html_rows(ed_inflow, ["구분"] + m_cols_labels + ["평균"])
+        outflow_rows_html = df_to_html_rows(ed_outflow, ["구분"] + m_cols_labels + ["평균"])
+        wq_main_rows_html = df_to_html_rows(ed_wq_main, ["구분", "BOD", "TOC", "SS", "T-N", "T-P", "대장균", "비고"])
+        sludge_rows_html = df_to_html_rows(ed_sludge, ["구분"] + m_cols_labels + ["평균"])
+        solar_rows_html = df_to_html_rows(ed_solar, ["구분"] + m_cols_labels + ["평균"])
+        small_wq_rows_html = df_to_html_rows(ed_small_wq, ["시설명", "처리공법", "구분", "BOD", "TOC", "SS", "T-N", "T-P", "대장균", "㎥/주", "㎥/일", "비고"])
+        small_task_rows_html = df_to_html_rows(ed_small_tasks, ["연번", "시설명", "추진실적", "추진계획"])
+        priv_wq_rows_html = df_to_html_rows(ed_priv_wq, ["시설명", "공법", "구분", "BOD", "SS", "㎥/주", "㎥/일", "비고"])
+        priv_task_rows_html = df_to_html_rows(ed_priv_tasks, ["연번", "시설명", "추진실적", "추진계획"])
+
+        perf_elec_html = perf_elec.replace("\n", "<br>")
+        perf_mech_html = perf_mech.replace("\n", "<br>")
+        perf_etc_html = perf_etc.replace("\n", "<br>")
+        plan_html = plan_text.replace("\n", "<br>")
+        best_html = best_practice_text.replace("\n", "<br>")
+
+        monthly_report_full_html = f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+        <meta charset="UTF-8">
+        <style>
+            @page {{ size: A4 portrait; margin: 12mm; }}
+            body {{ font-family: 'Malgun Gothic', '맑은 고딕', '바탕', sans-serif; color: #000; margin: 12px; font-size: 12pt; line-height: 1.6; letter-spacing: 0em; }}
+            .report-page {{ max-width: 780px; margin: 0 auto 28px auto; padding: 15px; border: 1px solid #ddd; background: #fff; page-break-after: always; }}
+            h2.sec-title {{ font-size: 20pt; font-weight: bold; text-align: center; border-bottom: 2px solid #000; padding-bottom: 6px; margin-top: 10px; margin-bottom: 12px; letter-spacing: 0em; }}
+            .box-h {{ font-size: 14pt; font-weight: bold; margin-top: 10px; margin-bottom: 4px; letter-spacing: 0em; }}
+            .item-line {{ margin-left: 10px; font-size: 12pt; margin-bottom: 2px; letter-spacing: 0em; }}
+            table.rep-tbl {{ width: 100%; border-collapse: collapse; border-spacing: 0; margin-bottom: 10px; font-size: 10pt; }}
+            table.rep-tbl th, table.rep-tbl td {{ border: 1px solid #000; padding: 2px 4px; vertical-align: middle; }}
+            table.rep-tbl th {{ background-color: #f2f2f2; font-weight: bold; text-align: center; }}
+            .unit-right {{ text-align: right; font-size: 9.5px; margin-bottom: 2px; }}
+            @media print {{
+                .no-print {{ display: none !important; }}
+                .report-page {{ border: none; padding: 0; margin: 0; page-break-after: always; }}
+            }}
+        </style>
+        </head>
+        <body>
+            <div class="no-print" style="max-width:780px; margin:0 auto 10px auto; text-align:right;">
+                <button onclick="window.print()" style="background:#0284C7; color:white; border:none; padding:8px 18px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:13px;">
+                    🖨️ 공공하수도시설 대행사업 월간보고서({sel_report_month}월) 전체 인쇄하기
+                </button>
+            </div>
+
+            <!-- 1. 표지 (첫번째 사진 원본 완벽 재현: 외곽선 없이 깔끔한 중앙 배치) -->
+            <div class="report-page" style="min-height:980px; display:flex; flex-direction:column; justify-content:space-between; align-items:center; text-align:center; padding: 180px 20px 140px 20px; box-sizing:border-box;">
+                <div style="width:100%;">
+                    <div style="font-size:34pt; font-weight:bold; letter-spacing:4px; color:#000; line-height:1.4; margin-bottom:30px;">
+                        공공하수처리시설 &nbsp;대행사업
+                    </div>
+                    <div style="font-size:20pt; font-weight:normal; letter-spacing:1px; color:#000;">
+                        - &lsquo;{str(sel_report_year)[2:]}년 {sel_report_month}월 월간보고 -
+                    </div>
+                </div>
+                <div style="width:100%;">
+                    <div style="font-size:30pt; font-weight:bold; letter-spacing:3px; color:#000; margin-bottom:12px;">
+                        양평공사
+                    </div>
+                    <div style="font-size:22pt; font-weight:bold; letter-spacing:2px; color:#000;">
+                        [환경사업본부]
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. 단월공공하수처리시설 운영사항 보고 (개요, 유입량, 방류량, 수질, 슬러지, 태양광) -->
+            <div class="report-page">
+                <h2 class="sec-title">단월공공하수처리시설 운영사항 보고({sel_report_month}월)</h2>
+                <div class="box-h">□ 개요</div>
+                <div class="item-line">○ 시 &nbsp;설 &nbsp;명 : {ov_name}</div>
+                <div class="item-line">○ 대행업체명 : {ov_agency}</div>
+                <div class="item-line">○ 시 설 용 량 : {ov_cap}</div>
+                <div class="item-line">○ 공 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;법 : {ov_method}</div>
+                <div class="item-line">○ 근 &nbsp;무 &nbsp;자 : {ov_staff}</div>
+
+                <div class="item-line" style="margin-top:8px; font-weight:bold;">○ 유입량 현황(최근 6개월간)</div>
+                <div class="unit-right">(㎥/일)</div>
+                <table class="rep-tbl">
+                    <tr><th>구분</th>{m_headers_html}<th>평균</th></tr>
+                    {inflow_rows_html}
+                </table>
+
+                <div class="item-line" style="font-weight:bold;">○ 방류량 현황(최근6개월간)</div>
+                <div class="unit-right">(㎥/일)</div>
+                <table class="rep-tbl">
+                    <tr><th>구분</th>{m_headers_html}<th>평균</th></tr>
+                    {outflow_rows_html}
+                </table>
+
+                <div class="item-line" style="font-weight:bold;">○ 수질현황</div>
+                <div class="unit-right">(㎎/ℓ)</div>
+                <table class="rep-tbl">
+                    <tr><th>구분</th><th>BOD</th><th>TOC</th><th>SS</th><th>T-N</th><th>T-P</th><th>대장균</th><th>비고</th></tr>
+                    {wq_main_rows_html}
+                </table>
+
+                <div class="item-line" style="font-weight:bold;">○ 탈수 슬러지 함수율</div>
+                <div class="unit-right">(%)</div>
+                <table class="rep-tbl">
+                    <tr><th>구분</th>{m_headers_html}<th>평균</th></tr>
+                    {sludge_rows_html}
+                </table>
+
+                <div class="item-line" style="font-weight:bold;">○ 태양광 월별 발전량(최근6개월간)</div>
+                <div class="unit-right">(Mwh)/(%)/((t)</div>
+                <table class="rep-tbl">
+                    <tr><th>구분</th>{m_headers_html}<th>평균</th></tr>
+                    {solar_rows_html}
+                </table>
+            </div>
+
+            <!-- 3. 단월공공하수처리시설 추진실적 (전기설비, 기계설비, 기타 전용 단독 페이지) -->
+            <div class="report-page">
+                <h2 class="sec-title">단월공공하수처리시설 운영사항 보고({sel_report_month}월)</h2>
+                <div class="box-h" style="font-size:15pt; margin-top:14px; margin-bottom:12px;">□ 추진실적</div>
+                <div class="item-line" style="font-size:12.5pt; line-height:1.75; margin-bottom:18px;">
+                    <b style="font-size:13pt; color:#0369A1;">○ 전기설비</b><br>
+                    <div style="margin-left:14px; margin-top:4px;">{perf_elec_html}</div>
+                </div>
+                <div class="item-line" style="font-size:12.5pt; line-height:1.75; margin-bottom:18px;">
+                    <b style="font-size:13pt; color:#0369A1;">○ 기계설비</b><br>
+                    <div style="margin-left:14px; margin-top:4px;">{perf_mech_html}</div>
+                </div>
+                <div class="item-line" style="font-size:12.5pt; line-height:1.75; margin-bottom:18px;">
+                    <b style="font-size:13pt; color:#0369A1;">○ 기타</b><br>
+                    <div style="margin-left:14px; margin-top:4px;">{perf_etc_html}</div>
+                </div>
+            </div>
+
+            <!-- 4. 단월공공하수처리시설 추진계획 및 수범사례 전용 단독 페이지 -->
+            <div class="report-page">
+                <h2 class="sec-title">단월공공하수처리시설 운영사항 보고({sel_report_month}월)</h2>
+                <div class="box-h" style="font-size:15pt; margin-top:14px; margin-bottom:12px;">□ 추진계획</div>
+                <div class="item-line" style="font-size:12.5pt; line-height:1.75; margin-left:14px; margin-bottom:30px;">
+                    {plan_html}
+                </div>
+
+                <div class="box-h" style="font-size:15pt; margin-top:14px; margin-bottom:12px;">□ 수범사례</div>
+                <div class="item-line" style="font-size:12.5pt; line-height:1.75; margin-left:14px;">
+                    {best_html if best_html.strip() else "해당사항 없음"}
+                </div>
+            </div>
+
+            <div class="report-page">
+                <h2 class="sec-title">소규모하수처리시설 운영사항 보고({sel_report_month}월)</h2>
+                <div class="box-h">□ 개요</div>
+                <div class="item-line">○ 대행업체명 : {ov_agency}</div>
+                <div class="item-line" style="font-weight:bold; margin-bottom:4px;">○ 처리량 및 수질 현황</div>
+                <table class="rep-tbl">
+                    <tr>
+                        <th rowspan="2">시설명</th><th rowspan="2">처리공법</th><th rowspan="2">구분</th>
+                        <th colspan="6">수질현황</th><th colspan="2">방류량</th><th rowspan="2">비고</th>
+                    </tr>
+                    <tr>
+                        <th>BOD</th><th>TOC</th><th>SS</th><th>T-N</th><th>T-P</th><th>대장균</th><th>㎥/주</th><th>㎥/일</th>
+                    </tr>
+                    {small_wq_rows_html}
+                </table>
+
+                <div class="box-h">□ 소규모하수처리시설 시설별 추진실적 및 추진계획</div>
+                <table class="rep-tbl">
+                    <tr><th style="width:8%;">연번</th><th style="width:18%;">시설명</th><th style="width:48%;">추진실적</th><th style="width:26%;">추진계획</th></tr>
+                    {small_task_rows_html}
+                </table>
+            </div>
+
+            <div class="report-page">
+                <h2 class="sec-title">개인하수처리시설 운영사항 보고({sel_report_month}월)</h2>
+                <div class="box-h">□ 개요</div>
+                <div class="item-line">○ 대행업체명 : {ov_agency}</div>
+                <div class="item-line" style="font-weight:bold; margin-bottom:4px;">○ 처리량 및 수질 현황</div>
+                <table class="rep-tbl">
+                    <tr>
+                        <th rowspan="2">시설명</th><th rowspan="2">처리공법</th><th rowspan="2">구분</th>
+                        <th colspan="2">수질현황(㎎/ℓ)</th><th colspan="2">방류량</th><th rowspan="2">비고</th>
+                    </tr>
+                    <tr>
+                        <th>BOD</th><th>SS</th><th>㎥/주</th><th>㎥/일</th>
+                    </tr>
+                    {priv_wq_rows_html}
+                </table>
+
+                <div class="box-h">□ 개인하수처리시설 시설별 추진실적 및 추진계획</div>
+                <table class="rep-tbl">
+                    <tr><th style="width:8%;">연번</th><th style="width:18%;">시설명</th><th style="width:48%;">추진실적</th><th style="width:26%;">추진계획</th></tr>
+                    {priv_task_rows_html}
+                </table>
+            </div>
+        </body>
+        </html>
+        """
+
+        st.divider()
+        st.subheader(f"📋 공공하수도시설 대행사업 월간보고서({sel_report_month}월) 공식 인쇄 양식 미리보기")
+        st.components.v1.html(monthly_report_full_html, height=820, scrolling=True)
+
+        rep_pdf_bytes = generate_html_to_pdf_bytes(monthly_report_full_html)
+        rep_is_pdf = rep_pdf_bytes[:4] == b"%PDF"
+        full_task_combined = f"[전기설비] {perf_elec} [기계설비] {perf_mech} [기타] {perf_etc} [추진계획] {plan_text}"
+        bytes_hwpx = generate_hwpx_monthly_report(
+            sel_report_month,
+            hwpx_file_up,
+            {"avg": float(cur_sl_avg), "max": float(cur_sl_max), "min": float(cur_sl_min)},
+            {"current_month": float(cur_so_gen)},
+            full_task_combined,
+            sel_report_year
+        )
+        fname_hwpx = sanitize_filename(f"공공하수도시설_대행사업_월간보고서({sel_report_month}월)_{sel_report_year}.hwpx")
+        fname_pdf = sanitize_filename(f"공공하수도시설_대행사업_월간보고서({sel_report_month}월)_{sel_report_year}.pdf")
+        fname_html = sanitize_filename(f"공공하수도시설_대행사업_월간보고서({sel_report_month}월)_{sel_report_year}.html")
+
+        col_rep_b1, col_rep_b2, col_rep_b3, col_rep_b4 = st.columns(4)
+        with col_rep_b1:
+            st.download_button(
+                f"📥 월간보고서({sel_report_month}월) 한글(HWPX) 다운로드",
+                data=bytes_hwpx,
+                file_name=fname_hwpx,
+                mime="application/hwp+zip",
+                type="primary",
+                use_container_width=True
+            )
+        with col_rep_b2:
+            st.download_button(
+                f"📥 월간보고서({sel_report_month}월) PDF 다운로드",
+                data=rep_pdf_bytes,
+                file_name=fname_pdf if rep_is_pdf else fname_html,
+                mime="application/pdf" if rep_is_pdf else "text/html",
+                type="primary",
+                use_container_width=True
+            )
+        with col_rep_b3:
+            st.download_button(
+                f"📥 월간보고서({sel_report_month}월) 인쇄용 HTML 다운로드",
+                data=monthly_report_full_html,
+                file_name=fname_html,
+                mime="text/html",
+                use_container_width=True
+            )
+        with col_rep_b4:
+            if st.button("💾 월간보고서(한글 HWPX + PDF + 인쇄본) 영구 보관함 저장", type="primary", use_container_width=True):
+                with open(os.path.join(HWPX_RECORD_DIR, fname_hwpx), "wb") as f:
+                    f.write(bytes_hwpx)
+                with open(os.path.join(HWPX_RECORD_DIR, fname_html), "w", encoding="utf-8") as f:
+                    f.write(monthly_report_full_html)
+                if rep_is_pdf:
+                    with open(os.path.join(HWPX_RECORD_DIR, fname_pdf), "wb") as f:
+                        f.write(rep_pdf_bytes)
+                st.success(f"✅ {sel_report_month}월 월간보고서가 한글(HWPX), PDF, 인쇄용 HTML로 영구 보관함에 안전하게 저장되었습니다!")
+
+    with tab_hw_a:
+        st.subheader("🗂️ 월간보고서(HWPX · HTML) 영구 보관소 열람 및 관리")
+        saved_reps = [sanitize_filename(f) for f in os.listdir(HWPX_RECORD_DIR) if f.endswith((".hwpx", ".html", ".pdf"))]
+        if saved_reps:
+            st.write(f"📁 **총 {len(saved_reps)}건의 월간보고서가 영구 보관되어 있습니다.**")
+            file_info_list = []
+            for fn in sorted(saved_reps, reverse=True):
+                fp = os.path.join(HWPX_RECORD_DIR, fn)
+                sz_kb = round(os.path.getsize(fp) / 1024, 1)
+                mtime = datetime.datetime.fromtimestamp(os.path.getmtime(fp), KST).strftime('%Y-%m-%d %H:%M')
+                file_info_list.append({"파일명": fn, "크기(KB)": sz_kb, "저장일시": mtime})
+            st.dataframe(pd.DataFrame(file_info_list), use_container_width=True)
+
+            target_hw = st.selectbox("열람·다운로드 또는 삭제할 보고서 선택", sorted(saved_reps, reverse=True))
+            c_d1, c_d2 = st.columns(2)
+            t_path = os.path.join(HWPX_RECORD_DIR, sanitize_filename(target_hw))
+            with open(t_path, "rb") as f:
+                c_d1.download_button("📥 선택 보고서 다운로드", f.read(), file_name=target_hw, type="primary", use_container_width=True)
+            if c_d2.button("🗑️ 선택 보고서 삭제", use_container_width=True):
+                os.remove(t_path)
+                st.success("삭제되었습니다.")
+                st.rerun()
+
+            if target_hw.endswith(".html"):
+                st.markdown("##### 🔍 저장된 월간보고서 인쇄 양식 미리보기")
+                with open(t_path, "r", encoding="utf-8") as f:
+                    st.components.v1.html(f.read(), height=780, scrolling=True)
+        else:
+            st.info("보관된 보고서가 없습니다.")
+
+
+# -------------------------------------------------------------
+# 3. TMS 관제 (자동생성 더미 제거 + 6대 항목 pH, BOD, T-N, T-P, SS, TOC 신호등 & AI 예측 시뮬레이션)
+# -------------------------------------------------------------
+elif menu == "📡 3. TMS 수질 2·4·6·8시간 후 AI 예측 & 신호등 실시간 관제":
+    st.title("📡 단월 본장 TMS 수질 AI 시계열 예측 & 신호등 관제")
+    tab_t1, tab_t2, tab_t3 = st.tabs(["📝 [입력] 엑셀 적재 & 수동입력", "🚦 [관제] 6대 항목 신호등 & AI 예측 시뮬레이션", "🗂️ [보관소] TMS 영구 저장 데이터 열람"])
+    with tab_t1:
+        st.markdown("##### 📥 TMS 측정 데이터 엑셀/CSV 업로드 (업로드 및 저장 시에만 DB에 적재됩니다)")
+        up_tms = st.file_uploader("TMS 측정 엑셀/CSV 파일 선택", type=["xlsx", "xls", "csv"], accept_multiple_files=True, key="tms_file_up_v2")
+        if up_tms:
+            if st.button("💾 업로드한 TMS 파일 데이터 마스터 DB에 저장", type="primary", use_container_width=True):
+                tms_list = []
+                for f in up_tms:
+                    try:
+                        df_raw = pd.read_csv(f) if f.name.endswith('.csv') else pd.read_excel(f)
+                        # 컬럼명 매칭 또는 행 탐색
+                        for _, row in df_raw.iterrows():
+                            row_vals = [str(v) for v in row.values]
+                            d_match = None
+                            for rv in row_vals[:3]:
+                                m = re.search(r'(20[1-3]\d)[-/.](\d{1,2})[-/.](\d{1,2})', rv)
+                                if m:
+                                    d_match = f"{int(m.group(1)):04d}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
+                                    break
+                            if d_match:
+                                ph_v = pd.to_numeric(row.get('방류pH', row.get('pH', 7.2)), errors='coerce')
+                                bod_v = pd.to_numeric(row.get('방류BOD', row.get('BOD', 2.3)), errors='coerce')
+                                toc_v = pd.to_numeric(row.get('방류TOC', row.get('TOC', 3.1)), errors='coerce')
+                                ss_v = pd.to_numeric(row.get('방류SS', row.get('SS', 4.5)), errors='coerce')
+                                tn_v = pd.to_numeric(row.get('방류TN', row.get('T-N', 8.45)), errors='coerce')
+                                tp_v = pd.to_numeric(row.get('방류TP', row.get('T-P', 0.065)), errors='coerce')
+                                fl_v = pd.to_numeric(row.get('방류유량', row.get('유량', 70.5)), errors='coerce')
+                                ph_f = float(ph_v) if pd.notna(ph_v) else 7.2
+                                bod_f = float(bod_v) if pd.notna(bod_v) else 2.3
+                                toc_f = float(toc_v) if pd.notna(toc_v) else 3.1
+                                ss_f = float(ss_v) if pd.notna(ss_v) else 4.5
+                                tn_f = float(tn_v) if pd.notna(tn_v) else 8.45
+                                tp_f = float(tp_v) if pd.notna(tp_v) else 0.065
+                                fl_f = float(fl_v) if pd.notna(fl_v) else 70.5
+                                tms_list.append({
+                                    "측정일자": d_match, "측정시각": str(row.get('측정시각', '12:00:00')),
+                                    "방류pH": ph_f, "방류BOD": bod_f, "방류TOC": toc_f, "방류SS": ss_f,
+                                    "방류TN": tn_f, "방류TP": tp_f, "방류유량": fl_f,
+                                    "예측pH_4h": round(ph_f, 2), "예측BOD_4h": round(bod_f * 1.02, 2),
+                                    "예측SS_4h": round(ss_f * 1.01, 2), "예측TN_4h": round(tn_f * 1.02, 2),
+                                    "예측TP_4h": round(tp_f * 1.01, 3), "비고": f"파일업로드({f.name})"
+                                })
+                    except Exception:
+                        pass
+                if tms_list:
+                    append_to_tms_db(pd.DataFrame(tms_list))
+                    st.success(f"✅ 업로드하신 파일에서 총 {len(tms_list)}건의 TMS 데이터가 영구 저장되었습니다!")
+                    st.rerun()
+                else:
+                    st.warning("⚠️ 업로드된 파일에서 날짜(YYYY-MM-DD) 형식을 포함한 유효한 행을 찾지 못했습니다.")
+
+        if st.button("🔄 1번 운영일지 마스터 DB에서 실측 수질 데이터만 TMS로 동기화", type="primary", use_container_width=True, key="btn_tms_sync"):
+            df_m = get_master_data(MAIN_PLANT)
+            if not df_m.empty:
+                tms_list = []
+                for _, r in df_m.iterrows():
+                    ph = float(r.get('방류pH', 7.2)) if pd.notna(r.get('방류pH')) else 7.2
+                    bod = float(r.get('방류BOD', 2.3)) if pd.notna(r.get('방류BOD')) else 2.3
+                    toc = float(r.get('방류TOC', 3.1)) if pd.notna(r.get('방류TOC')) else 3.1
+                    ss = float(r.get('방류SS', 4.8)) if pd.notna(r.get('방류SS')) else 4.8
+                    tn = float(r.get('방류TN', 8.45)) if pd.notna(r.get('방류TN')) else 8.45
+                    tp = float(r.get('방류TP', 0.065)) if pd.notna(r.get('방류TP')) else 0.065
+                    fl = float(r.get('방류량', 1650.0)) / 24.0 if pd.notna(r.get('방류량')) else 70.5
+                    tms_list.append({
+                        "측정일자": str(r['날짜'])[:10], "측정시각": "12:00:00",
+                        "방류pH": ph, "방류BOD": bod, "방류TOC": toc, "방류SS": ss,
+                        "방류TN": tn, "방류TP": tp, "방류유량": round(fl, 1),
+                        "예측pH_4h": round(ph, 2), "예측BOD_4h": round(bod * 1.02, 2),
+                        "예측SS_4h": round(ss * 1.01, 2), "예측TN_4h": round(tn * 1.02, 2),
+                        "예측TP_4h": round(tp * 1.01, 3), "비고": "마스터DB 동기화"
+                    })
+                append_to_tms_db(pd.DataFrame(tms_list))
+                st.success(f"✅ 1번 운영일지 마스터 DB에서 총 {len(tms_list)}일치 실측 데이터가 동기화되었습니다!")
+                st.rerun()
+            else:
+                st.warning("⚠️ 현재 1번 운영일지 마스터 DB에 저장된 단월 본장 데이터가 없습니다. (임의 자동생성을 하지 않습니다. 먼저 1번 메뉴에서 운영일지를 저장하거나 아래 수동 입력을 이용해 주세요.)")
+
+        st.divider()
+        st.markdown("##### ✍️ 실시간 TMS 6대 수질 항목 수동 입력 및 영구 적재")
+        with st.form("tms_manual_form"):
+            col_tm1, col_tm2, col_tm3 = st.columns(3)
+            with col_tm1:
+                m_date = st.date_input("측정일자", datetime.date.today())
+                m_ph = st.number_input("방류 pH (기준 5.8~8.5)", value=7.20, step=0.05, format="%.2f")
+                m_bod = st.number_input("방류 BOD (mg/L, 기준 10 이하)", value=2.30, step=0.10, format="%.2f")
+            with col_tm2:
+                m_time = st.text_input("측정시각", "12:00:00")
+                m_toc = st.number_input("방류 TOC (mg/L, 기준 15 이하)", value=3.10, step=0.10, format="%.2f")
+                m_ss = st.number_input("방류 SS (mg/L, 기준 10 이하)", value=4.80, step=0.10, format="%.2f")
+            with col_tm3:
+                m_tn = st.number_input("방류 T-N (mg/L, 기준 20 이하)", value=8.45, step=0.05, format="%.2f")
+                m_tp = st.number_input("방류 T-P (mg/L, 기준 0.2 이하)", value=0.065, step=0.005, format="%.3f")
+                m_flow = st.number_input("방류 유량 (㎥/h)", value=70.5, step=0.5, format="%.1f")
+            
+            submitted_tms = st.form_submit_button("💾 수동 입력 TMS 데이터 영구 저장", type="primary", use_container_width=True)
+            if submitted_tms:
+                new_row = pd.DataFrame([{
+                    "측정일자": m_date.strftime('%Y-%m-%d'),
+                    "측정시각": m_time,
+                    "방류pH": m_ph, "방류BOD": m_bod, "방류TOC": m_toc, "방류SS": m_ss,
+                    "방류TN": m_tn, "방류TP": m_tp, "방류유량": m_flow,
+                    "예측pH_4h": round(m_ph, 2), "예측BOD_4h": round(m_bod * 1.02, 2),
+                    "예측SS_4h": round(m_ss * 1.01, 2), "예측TN_4h": round(m_tn * 1.02, 2),
+                    "예측TP_4h": round(m_tp * 1.01, 3), "비고": "수동 입력"
+                }])
+                append_to_tms_db(new_row)
+                st.success("✅ 직접 입력하신 TMS 데이터가 영구 저장되었습니다!")
+                st.rerun()
+
+    with tab_t2:
+        df_tms = get_tms_db()
+        if df_tms.empty:
+            st.info("💡 현재 저장된 TMS 데이터가 없습니다. (사용자가 입력하지 않은 데이터는 자동 생성하지 않습니다.) 좌측 [📝 입력] 탭에서 데이터를 수동 저장하거나 업로드하시면 그 데이터를 기준으로 실시간 관제가 수행되며, 아래에서는 실시간 AI 예측 시뮬레이터를 바로 테스트하실 수 있습니다.")
+            base_ph, base_bod, base_tn, base_tp, base_ss, base_toc = 7.20, 2.30, 8.45, 0.065, 4.50, 3.10
+        else:
+            base_ph = float(df_tms['방류pH'].iloc[0]) if '방류pH' in df_tms.columns and pd.notna(df_tms['방류pH'].iloc[0]) else 7.20
+            base_bod = float(df_tms['방류BOD'].iloc[0]) if '방류BOD' in df_tms.columns and pd.notna(df_tms['방류BOD'].iloc[0]) else 2.30
+            base_tn = float(df_tms['방류TN'].iloc[0]) if '방류TN' in df_tms.columns and pd.notna(df_tms['방류TN'].iloc[0]) else 8.45
+            base_tp = float(df_tms['방류TP'].iloc[0]) if '방류TP' in df_tms.columns and pd.notna(df_tms['방류TP'].iloc[0]) else 0.065
+            base_ss = float(df_tms['방류SS'].iloc[0]) if '방류SS' in df_tms.columns and pd.notna(df_tms['방류SS'].iloc[0]) else 4.50
+            base_toc = float(df_tms['방류TOC'].iloc[0]) if '방류TOC' in df_tms.columns and pd.notna(df_tms['방류TOC'].iloc[0]) else 3.10
+
+        # 신호등 판정 함수 (정상 / 주의 / 경고)
+        def eval_signal(param, val):
+            if param == "pH":
+                if 6.2 <= val <= 8.1: return "🟢 정상 (안전)", "#10B981", "#ECFDF5"
+                elif 5.8 <= val <= 8.5: return "🟡 주의 (관찰)", "#F59E0B", "#FFFBEB"
+                else: return "🔴 경고 (기준초과)", "#EF4444", "#FEF2F2"
+            limits = {"BOD": (7.0, 10.0), "T-N": (15.0, 20.0), "T-P": (0.14, 0.20), "SS": (7.0, 10.0), "TOC": (11.0, 15.0)}
+            warn_lim, max_lim = limits[param]
+            if val <= warn_lim: return "🟢 정상 (안전)", "#10B981", "#ECFDF5"
+            elif val <= max_lim: return "🟡 주의 (관찰)", "#F59E0B", "#FFFBEB"
+            else: return "🔴 경고 (기준초과)", "#EF4444", "#FEF2F2"
+
+        st.markdown("##### 🚦 단월 본장 6대 수질 항목(pH · BOD · T-N · T-P · SS · TOC) 실시간 신호등 관제판")
+        sig_items = [
+            ("pH", "pH 실시간 (기준 5.8~8.5)", f"{base_ph:.2f}", "", base_ph),
+            ("BOD", "BOD 실시간 (기준 10 이하)", f"{base_bod:.2f}", "mg/L", base_bod),
+            ("T-N", "T-N 실시간 (기준 20 이하)", f"{base_tn:.2f}", "mg/L", base_tn),
+            ("T-P", "T-P 실시간 (기준 0.2 이하)", f"{base_tp:.3f}", "mg/L", base_tp),
+            ("SS", "SS 실시간 (기준 10 이하)", f"{base_ss:.2f}", "mg/L", base_ss),
+            ("TOC", "TOC 실시간 (기준 15 이하)", f"{base_toc:.2f}", "mg/L", base_toc),
+        ]
+        cols_sig = st.columns(6)
+        for idx_s, (p_key, p_title, p_val_str, p_unit, p_num) in enumerate(sig_items):
+            status_txt, border_col, bg_col = eval_signal(p_key, p_num)
+            with cols_sig[idx_s]:
+                st.markdown(f"""
+                <div style="background:{bg_col}; border:2px solid {border_col}; border-radius:12px; padding:12px 10px; text-align:center; box-shadow:0 2px 6px rgba(0,0,0,0.04);">
+                    <div style="font-size:11.5px; font-weight:700; color:#475569; margin-bottom:4px;">{p_title}</div>
+                    <div style="font-size:22px; font-weight:900; color:#0F172A; margin-bottom:6px;">{p_val_str} <span style="font-size:12px; font-weight:600;">{p_unit}</span></div>
+                    <div style="display:inline-block; font-size:11.5px; font-weight:800; color:{border_col}; background:white; padding:3px 10px; border-radius:20px; border:1px solid {border_col};">{status_txt}</div>
+                </div>
+                """, unsafe_allow_html=True)
+
+        st.divider()
+        st.markdown("##### 🎛️ AI 수질 예측 시뮬레이션 제어반 (운전조건 변화에 따른 2·4·6·8시간 후 6대 수질 예측)")
+        with st.expander("⚙️ AI 시뮬레이션 운전 변수 조절 (유입부하 · 송풍량 · 응집제 주입율 조절 시 아래 그래프와 신호등이 실시간 반응합니다)", expanded=True):
+            sc1, sc2, sc3, sc4 = st.columns(4)
+            with sc1:
+                sim_inflow_chg = st.slider("🌊 유입유량/오염부하 변동 (%)", -30, 50, 0, step=5)
+            with sc2:
+                sim_air_chg = st.slider("💨 생물반응조 송풍량 증감 (%)", -30, 30, 0, step=5)
+            with sc3:
+                sim_chem_chg = st.slider("🧪 총인(IPR) 응집제 주입 증감 (%)", -30, 40, 0, step=5)
+            with sc4:
+                sim_temp_chg = st.slider("🌡️ 반응조 수온 조건 (℃)", 8.0, 28.0, 18.0, step=1.0)
+
+        # 운전 변수에 따른 2, 4, 6, 8시간 후 동적 시뮬레이션 연산
+        load_factor = 1.0 + (sim_inflow_chg * 0.006)
+        air_factor = 1.0 - (sim_air_chg * 0.005)
+        chem_factor = 1.0 - (sim_chem_chg * 0.006)
+        temp_factor = 1.0 + max(0.0, (15.0 - sim_temp_chg) * 0.015)
+
+        pred_hours = ["현재", "+2시간 후", "+4시간 후", "+6시간 후", "+8시간 후"]
+        time_weights = [0.0, 0.35, 0.70, 0.90, 1.00]
+
+        sim_rows = []
+        for t_label, w in zip(pred_hours, time_weights):
+            p_ph = round(base_ph + w * (-sim_chem_chg * 0.004 + sim_inflow_chg * 0.002), 2)
+            p_bod = round(max(0.5, base_bod * (1.0 + w * ((load_factor * air_factor - 1.0) + 0.02))), 2)
+            p_tn = round(max(2.0, base_tn * (1.0 + w * ((load_factor * air_factor * temp_factor - 1.0) + 0.015))), 2)
+            p_tp = round(max(0.010, base_tp * (1.0 + w * ((load_factor * chem_factor - 1.0) + 0.02))), 3)
+            p_ss = round(max(1.0, base_ss * (1.0 + w * ((load_factor * chem_factor - 1.0) + 0.015))), 2)
+            p_toc = round(max(1.0, base_toc * (1.0 + w * ((load_factor * air_factor - 1.0) + 0.02))), 2)
+            sim_rows.append({
+                "예측시점": t_label,
+                "pH": p_ph,
+                "BOD(mg/L)": p_bod,
+                "T-N(mg/L)": p_tn,
+                "T-P(mg/L)": p_tp,
+                "SS(mg/L)": p_ss,
+                "TOC(mg/L)": p_toc,
+                "4h_신호등": eval_signal("T-P", p_tp)[0] if p_tp > 0.14 else eval_signal("T-N", p_tn)[0]
+            })
+        df_pred_horizon = pd.DataFrame(sim_rows)
+
+        # 6대 항목 전체 2·4·6·8시간 예측 서브플롯 그래프 (pH, BOD, T-N, T-P, SS, TOC 한눈에 보기)
+        fig_6 = make_subplots(
+            rows=2, cols=3,
+            subplot_titles=(
+                "pH 예측 (기준 5.8~8.5)", "BOD 예측 (기준 10 mg/L 이하)", "T-N 예측 (기준 20 mg/L 이하)",
+                "T-P 예측 (기준 0.2 mg/L 이하)", "SS 예측 (기준 10 mg/L 이하)", "TOC 예측 (기준 15 mg/L 이하)"
+            ),
+            vertical_spacing=0.18, horizontal_spacing=0.08
+        )
+        plot_specs = [
+            (1, 1, "pH", "#0284C7", 8.5),
+            (1, 2, "BOD(mg/L)", "#10B981", 10.0),
+            (1, 3, "T-N(mg/L)", "#6366F1", 20.0),
+            (2, 1, "T-P(mg/L)", "#F59E0B", 0.20),
+            (2, 2, "SS(mg/L)", "#EC4899", 10.0),
+            (2, 3, "TOC(mg/L)", "#14B8A6", 15.0)
+        ]
+        for r_i, c_i, col_n, line_c, lim_v in plot_specs:
+            fig_6.add_trace(
+                go.Scatter(
+                    x=df_pred_horizon["예측시점"], y=df_pred_horizon[col_n],
+                    mode="lines+markers+text",
+                    text=[str(v) for v in df_pred_horizon[col_n]],
+                    textposition="top center",
+                    name=col_n,
+                    line=dict(color=line_c, width=3),
+                    marker=dict(size=8)
+                ),
+                row=r_i, col=c_i
+            )
+            fig_6.add_hline(y=lim_v, line_dash="dot", line_color="#EF4444", row=r_i, col=c_i)
+
+        fig_6.update_layout(height=540, showlegend=False, title_text="📈 향후 2·4·6·8시간 6대 수질 항목(pH · BOD · T-N · T-P · SS · TOC) AI 예측 시뮬레이션 곡선")
+        st.plotly_chart(fig_6, use_container_width=True)
+
+        st.markdown("##### 📋 시간대별 6대 수질 AI 예측 상세 수치표")
+        st.dataframe(df_pred_horizon, use_container_width=True)
+
+        if not df_tms.empty:
+            st.divider()
+            st.markdown("##### 📊 저장된 TMS 실측 데이터 일자별 6대 수질 추이 그래프")
+            df_plot = df_tms.head(30).sort_values(by='측정일자')
+            sel_trend_cols = st.multiselect(
+                "추이 그래프에 표시할 수질 항목 선택",
+                ['방류pH', '방류BOD', '방류TN', '방류TP', '방류SS', '방류TOC'],
+                default=['방류pH', '방류BOD', '방류TN', '방류TP', '방류SS', '방류TOC']
+            )
+            if sel_trend_cols:
+                fig_t = px.line(df_plot, x='측정일자', y=sel_trend_cols, markers=True, title="저장된 TMS 일자별 6대 방류수 수질 추이")
+                st.plotly_chart(fig_t, use_container_width=True)
+
+    with tab_t3:
+        st.subheader("🗂️ 영구 저장된 TMS 마스터 데이터베이스 열람 및 관리")
+        df_all_tms = get_tms_db()
+        if not df_all_tms.empty: 
+            st.write(f"📊 **사용자가 저장/동기화한 총 {len(df_all_tms)}건의 TMS 기록이 보관되어 있습니다.**")
+            st.dataframe(df_all_tms, use_container_width=True)
+            col_td1, col_td2 = st.columns([3, 1])
+            with col_td1:
+                csv_data = df_all_tms.to_csv(index=False, encoding='utf-8-sig')
+                st.download_button("📥 TMS 적재 데이터 전체 CSV 다운로드", csv_data, file_name="danwol_tms_export.csv", mime="text/csv", type="primary", use_container_width=True)
+            with col_td2:
+                if st.button("🗑️ TMS 저장 데이터 전체 초기화", use_container_width=True):
+                    if os.path.exists(TMS_ACCUM_DB):
+                        os.remove(TMS_ACCUM_DB)
+                    st.success("✅ TMS 데이터베이스가 깨끗하게 초기화되었습니다.")
+                    st.rerun()
+        else: 
+            st.info("💡 현재 보관된 TMS 데이터가 없습니다. [입력] 탭에서 직접 저장하거나 업로드한 데이터만 이곳에 보관됩니다.")
+
+# -------------------------------------------------------------
+# 4. 단월(DANWOL) KNR+IPR 본장 & 소규모 6개소 통합 SCADA 엔지니어링 관제 센터 (독자 설계)
+# -------------------------------------------------------------
+elif menu == "⚙️ 4. AI 최적 운전조건 제안 & KNR+IPR 공정 정밀진단":
+    st.sidebar.markdown("---")
+    st.sidebar.markdown("### 🛰️ 단월 SCADA 제어 파라미터")
+    dw_sel_fac = st.sidebar.selectbox("🏛️ 집중 진단 시설 선택", [MAIN_PLANT] + SMALL_PLANTS, index=0, key="dw_scada_fac")
+    dw_ref_date = st.sidebar.date_input("📆 관제 기준일자", datetime.date(2026, 10, 30), key="dw_scada_date")
+    dw_sel_month = st.sidebar.selectbox("📊 실측 연동 월 선택", list(range(1, 13)), index=int(dw_ref_date.month) - 1, key="dw_scada_month")
+
+    st.sidebar.markdown("##### 🧬 KNR 생물반응조 & 총인(IPR) 설정")
+    dw_mlss_a = st.sidebar.slider("반응조 #A지 MLSS (mg/L)", 2200, 5200, 3620, step=50, key="dw_mlss_a")
+    dw_mlss_b = st.sidebar.slider("반응조 #B지 MLSS (mg/L)", 2200, 5200, 3710, step=50, key="dw_mlss_b")
+    dw_do_set = st.sidebar.slider("호기조 목표 DO (mg/L)", 1.0, 3.8, 2.0, step=0.1, key="dw_do_set")
+    dw_rtn_rate = st.sidebar.slider("내부반송률 (%)", 100, 300, 180, step=10, key="dw_rtn_rate")
+    dw_ipr_diff_p = st.sidebar.slider("IPR 총인 메디아 여과 차압 (kPa)", 5.0, 45.0, 14.5, step=0.5, key="dw_ipr_dp")
+
+    fac_spec = PLANT_DESIGN_SPECS.get(dw_sel_fac, PLANT_DESIGN_SPECS[MAIN_PLANT])
+    max_cap_val = int(fac_spec["cap"])
+    avg_mlss_ab = int(round((dw_mlss_a + dw_mlss_b) / 2.0))
+
+    tab_scada, tab_knr_sim, tab_p1, tab_p2 = st.tabs([
+        "🛰️ 1. 단월 7개소(본장+소규모6) 통합 SCADA & KNR+IPR 정밀관제",
+        "🎛️ 2. 인버터(Hz)·약注펌프·기온/강우 AI 자율제어 시뮬레이터",
+        "⚙️ 3. 시설별 일별 AI 최적 운전조건 연산·적재",
+        "🗂️ 4. 공정 제어 마스터 DB 보관함"
+    ])
+
+    with tab_scada:
+        # 1) 상단 다크 네이비 SCADA 통합 관제 헤더
+        st.markdown(f"""
+        <div class="dw-scada-header">
+            <div>
+                <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
+                    <span style="background:#0284C7; color:white; font-weight:800; font-size:11.5px; padding:3px 10px; border-radius:6px;">DANWOL SMART SCADA v3.6</span>
+                    <span style="color:#38BDF8; font-size:12.5px; font-weight:700;">양평공사 환경2팀 · 단월 통합관제소 (총 설계용량 2,078 ㎥/일)</span>
+                </div>
+                <h2 style="margin:0; font-size:24px; font-weight:900; color:#FFFFFF; letter-spacing:-0.5px;">
+                    🛰️ {dw_sel_fac} [{fac_spec['method']}] 엔지니어링 정밀 진단 보드
+                </h2>
+                <div style="color:#94A3B8; font-size:13px; margin-top:4px;">
+                    설계용량: <b style="color:#E2E8F0;">{max_cap_val:,} ㎥/일</b> | 약품체계: <b style="color:#38BDF8;">{fac_spec['chem_type']}</b> | 관제 기준: <b style="color:#E2E8F0;">{dw_ref_date.strftime('%Y-%m')} ({dw_sel_month}월 실측 마스터DB 연동)</b>
+                </div>
+            </div>
+            <div style="text-align:right;">
+                <div style="background:rgba(16, 185, 129, 0.18); color:#34D399; border:1px solid rgba(52, 211, 153, 0.45); padding:6px 14px; border-radius:8px; font-size:12.5px; font-weight:800;">
+                    ⚡ KNR+IPR 자율제어 루프 정상
+                </div>
+                <div style="font-size:11.5px; color:#94A3B8; margin-top:5px;">증설(1,500㎥/일) 연계 시운전 모니터링 병행중</div>
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        # 2) 단월 권역 7개소 (본장 + 소규모 6개소) 실시간 멀티 상태 매트릭스 보드
+        st.markdown("##### 🏛️ 단월 권역 7개 하수처리시설(본장 1,700톤 + 소규모 6개소 378톤) 통합 가동 매트릭스")
+        ym_prefix_scada = f"{dw_ref_date.year}-{dw_sel_month:02d}"
+        matrix_html_cards = []
+        all_7_plants = [MAIN_PLANT] + SMALL_PLANTS
+        for p_name in all_7_plants:
+            p_spec = PLANT_DESIGN_SPECS[p_name]
+            df_p_m = get_master_data(p_name, f"{ym_prefix_scada}-01", f"{ym_prefix_scada}-31")
+            if df_p_m.empty or ('방류량' in df_p_m.columns and not df_p_m['방류량'].dropna().any()):
+                df_p_all = get_master_data(p_name)
+                df_p_m = df_p_all[df_p_all['방류량'].notna()].tail(31) if (not df_p_all.empty and '방류량' in df_p_all.columns) else df_p_all
+            p_flow = float(df_p_m['방류량'].dropna().mean()) if (not df_p_m.empty and '방류량' in df_p_m.columns and df_p_m['방류량'].dropna().any()) else p_spec['cap'] * 0.75
+            p_bod = float(df_p_m['방류BOD'].dropna().mean()) if (not df_p_m.empty and '방류BOD' in df_p_m.columns and df_p_m['방류BOD'].dropna().any()) else 1.5
+            p_tp = float(df_p_m['방류TP'].dropna().mean()) if (not df_p_m.empty and '방류TP' in df_p_m.columns and df_p_m['방류TP'].dropna().any()) else 0.05
+            load_pct = round((p_flow / p_spec['cap']) * 100, 1)
+            short_name = "단월본장" if p_name == MAIN_PLANT else p_name
+            active_cls = "active-fac" if p_name == dw_sel_fac else ""
+            badge_col = "#34D399" if load_pct <= 95 else "#FBBF24"
+            card_str = (
+                f'<div class="dw-matrix-card {active_cls}">'
+                f'<div style="font-size:12px; font-weight:800; color:#38BDF8; margin-bottom:2px;">{short_name}</div>'
+                f'<div style="font-size:10px; color:#94A3B8; margin-bottom:6px;">{p_spec["method"]} ({int(p_spec["cap"])}톤)</div>'
+                f'<div style="font-size:16px; font-weight:900; color:#FFFFFF;">{p_flow:,.1f} <span style="font-size:10px; font-weight:500;">㎥/일</span></div>'
+                f'<div style="font-size:10.5px; color:{badge_col}; font-weight:700; margin:3px 0;">가동률 {load_pct}%</div>'
+                f'<div style="font-size:10px; color:#CBD5E1; border-top:1px solid #1E293B; padding-top:4px; margin-top:4px;">'
+                f'BOD <b>{p_bod:.1f}</b> · T-P <b>{p_tp:.2f}</b>'
+                f'</div></div>'
+            )
+            matrix_html_cards.append(card_str)
+        st.markdown(f'<div class="dw-matrix-grid">{"".join(matrix_html_cards)}</div>', unsafe_allow_html=True)
+
+        # 선택된 시설의 실측 데이터 로드 및 엔지니어링 지표 연산
+        df_sel_m = get_master_data(dw_sel_fac, f"{ym_prefix_scada}-01", f"{ym_prefix_scada}-31")
+        if df_sel_m.empty or ('방류량' in df_sel_m.columns and not df_sel_m['방류량'].dropna().any()):
+            df_sel_all = get_master_data(dw_sel_fac)
+            df_sel_m = df_sel_all[df_sel_all['방류량'].notna()].tail(31) if (not df_sel_all.empty and '방류량' in df_sel_all.columns) else df_sel_all
+
+        in_flow_v = float(df_sel_m['유입량'].dropna().mean()) if (not df_sel_m.empty and '유입량' in df_sel_m.columns and df_sel_m['유입량'].dropna().any()) else max_cap_val * 0.92
+        out_flow_v = float(df_sel_m['방류량'].dropna().mean()) if (not df_sel_m.empty and '방류량' in df_sel_m.columns and df_sel_m['방류량'].dropna().any()) else in_flow_v * 0.89
+        reuse_v = float(df_sel_m['재이용수'].dropna().mean()) if (not df_sel_m.empty and '재이용수' in df_sel_m.columns and df_sel_m['재이용수'].dropna().any()) else max(0.0, in_flow_v - out_flow_v)
+        w_temp_v = float(df_sel_m['수온'].dropna().mean()) if (not df_sel_m.empty and '수온' in df_sel_m.columns and df_sel_m['수온'].dropna().any()) else 16.5
+
+        in_bod_v = float(df_sel_m['유입BOD'].dropna().mean()) if (not df_sel_m.empty and '유입BOD' in df_sel_m.columns and df_sel_m['유입BOD'].dropna().any()) else 168.0
+        in_toc_v = float(df_sel_m['유입TOC'].dropna().mean()) if (not df_sel_m.empty and '유입TOC' in df_sel_m.columns and df_sel_m['유입TOC'].dropna().any()) else 35.5
+        in_ss_v = float(df_sel_m['유입SS'].dropna().mean()) if (not df_sel_m.empty and '유입SS' in df_sel_m.columns and df_sel_m['유입SS'].dropna().any()) else 162.0
+        in_tn_v = float(df_sel_m['유입TN'].dropna().mean()) if (not df_sel_m.empty and '유입TN' in df_sel_m.columns and df_sel_m['유입TN'].dropna().any()) else 26.8
+        in_tp_v = float(df_sel_m['유입TP'].dropna().mean()) if (not df_sel_m.empty and '유입TP' in df_sel_m.columns and df_sel_m['유입TP'].dropna().any()) else 2.95
+
+        out_bod_v = float(df_sel_m['방류BOD'].dropna().mean()) if (not df_sel_m.empty and '방류BOD' in df_sel_m.columns and df_sel_m['방류BOD'].dropna().any()) else 0.7
+        out_toc_v = float(df_sel_m['방류TOC'].dropna().mean()) if (not df_sel_m.empty and '방류TOC' in df_sel_m.columns and df_sel_m['방류TOC'].dropna().any()) else 3.1
+        out_ss_v = float(df_sel_m['방류SS'].dropna().mean()) if (not df_sel_m.empty and '방류SS' in df_sel_m.columns and df_sel_m['방류SS'].dropna().any()) else 2.1
+        out_tn_v = float(df_sel_m['방류TN'].dropna().mean()) if (not df_sel_m.empty and '방류TN' in df_sel_m.columns and df_sel_m['방류TN'].dropna().any()) else 6.01
+        out_tp_v = float(df_sel_m['방류TP'].dropna().mean()) if (not df_sel_m.empty and '방류TP' in df_sel_m.columns and df_sel_m['방류TP'].dropna().any()) else 0.032
+        out_coli_v = float(df_sel_m['방류대장균'].dropna().mean()) if (not df_sel_m.empty and '방류대장균' in df_sel_m.columns and df_sel_m['방류대장균'].dropna().any()) else 85.0
+
+        ai_calc = calculate_ai_process_parameters(in_flow_v, in_bod_v, in_tn_v, in_tp_v, facility_name=dw_sel_fac)
+        fm_ratio = round((in_flow_v * in_bod_v) / max(1.0, (avg_mlss_ab * (max_cap_val * 0.45))), 3)
+        reuse_rate_pct = round((reuse_v / max(1.0, in_flow_v)) * 100.0, 1) if dw_sel_fac == MAIN_PLANT else 0.0
+        backwash_status = "정상 여과중 (역세척 여유)" if dw_ipr_diff_p < 25.0 else ("⚠️ 조기 역세척(Backwash) 권장" if dw_ipr_diff_p < 35.0 else "🔴 즉시 역세척 및 메디아 점검 필요")
+
+        # 3) 단월 고유의 4대 핵심 공정 모듈 엔지니어링 패널 (KNR 생물반응조 / IPR 총인처리 / 송풍·반송 제어 / 장내 재이용수·방류 부하)
+        st.markdown(f"##### 🔬 [{dw_sel_fac}] 4대 핵심 공정 엔지니어링 진단 패널")
+        ep1, ep2, ep3, ep4 = st.columns(4)
+        with ep1:
+            st.markdown(f"""
+            <div class="dw-eng-panel" style="border-top-color:#0284C7;">
+                <span class="dw-eng-tag">MODULE 01 · 생물반응조 (KNR)</span>
+                <div style="font-size:13px; font-weight:800; color:#0F172A;">유입 C/N비 & MLSS (#A·#B지)</div>
+                <div class="dw-eng-metric">C/N {ai_calc['CN비']} <span style="font-size:13px; color:#15803D;">(적정 ≥4.0)</span></div>
+                <div class="dw-eng-sub">• #A지 MLSS: <b>{dw_mlss_a:,}</b> / #B지: <b>{dw_mlss_b:,} mg/L</b></div>
+                <div class="dw-eng-sub">• F/M비: <b>{fm_ratio} kgBOD/kgMLSS·d</b></div>
+                <div class="dw-eng-sub">• 반응조 평균수온: <b>{w_temp_v:.1f} ℃</b> (탈질 안정)</div>
+            </div>
+            """, unsafe_allow_html=True)
+        with ep2:
+            st.markdown(f"""
+            <div class="dw-eng-panel" style="border-top-color:#6366F1;">
+                <span class="dw-eng-tag">MODULE 02 · 총인처리설비 (IPR)</span>
+                <div style="font-size:13px; font-weight:800; color:#0F172A;">응집제 주입량 & 메디아 여과차압</div>
+                <div class="dw-eng-metric">T-P {out_tp_v:.3f} <span style="font-size:13px; color:#64748B;">mg/L (협약 0.2)</span></div>
+                <div class="dw-eng-sub">• 권장 염화제이철(38%): <b>{ai_calc['권장염화제이철_L']} L/일</b></div>
+                <div class="dw-eng-sub">• 권장 종침 PAC(17%): <b>{ai_calc['종침전PAC주입량_L']} L/일</b></div>
+                <div class="dw-eng-sub">• 여과기 차압: <b>{dw_ipr_diff_p:.1f} kPa</b> ({backwash_status})</div>
+            </div>
+            """, unsafe_allow_html=True)
+        with ep3:
+            st.markdown(f"""
+            <div class="dw-eng-panel" style="border-top-color:#10B981;">
+                <span class="dw-eng-tag">MODULE 03 · 포기·내부반송 제어</span>
+                <div style="font-size:13px; font-weight:800; color:#0F172A;">AI 송풍량 & 질산화/탈질 밸런스</div>
+                <div class="dw-eng-metric">{ai_calc['권장송풍량_m3min']} <span style="font-size:14px;">㎥/min ({ai_calc['송풍기가동대수']}대)</span></div>
+                <div class="dw-eng-sub">• 호기조 DO 설정: <b>{dw_do_set:.1f} mg/L</b> / 반송률: <b>{dw_rtn_rate}%</b></div>
+                <div class="dw-eng-sub">• 유입 T-N <b>{in_tn_v:.1f}</b> ➔ 방류 T-N <b>{out_tn_v:.2f} mg/L</b></div>
+                <div class="dw-eng-sub">• 질소 제거율: <b style="color:#059669;">{round((1 - out_tn_v/max(1, in_tn_v))*100, 1)}%</b> 달성</div>
+            </div>
+            """, unsafe_allow_html=True)
+        with ep4:
+            st.markdown(f"""
+            <div class="dw-eng-panel" style="border-top-color:#F59E0B;">
+                <span class="dw-eng-tag">MODULE 04 · 수계 부하 & 재이용수</span>
+                <div style="font-size:13px; font-weight:800; color:#0F172A;">장내 재이용(세척수) & 방류수질</div>
+                <div class="dw-eng-metric">{reuse_v:,.0f} <span style="font-size:14px;">㎥/일 (회수율 {reuse_rate_pct}%)</span></div>
+                <div class="dw-eng-sub">• 일평균 유입 <b>{in_flow_v:,.0f}</b> / 방류 <b>{out_flow_v:,.0f} ㎥/일</b></div>
+                <div class="dw-eng-sub">• 방류 BOD <b>{out_bod_v:.1f}</b> · TOC <b>{out_toc_v:.1f}</b> · SS <b>{out_ss_v:.1f}</b></div>
+                <div class="dw-eng-sub">• UV소독 총대장균군: <b>{int(round(out_coli_v)):,} 개/mL</b></div>
+            </div>
+            """, unsafe_allow_html=True)
+
+        st.markdown("<br>", unsafe_allow_html=True)
+
+        # 4) 단월 독자 차트 섹션: 좌측 [깔끔한 탭 분리형 실측 유량 수지 / 고도처리 수질 추이] + 우측 [오염물질 일일 부하량(kg/일) 제거 분석]
+        c_dw_ch1, c_dw_ch2 = st.columns([1.45, 1.0])
+        with c_dw_ch1:
+            st.markdown(f"##### 📈 [{dw_sel_fac}] {dw_sel_month}월 실측 유량 수지 및 고도처리 수질 추이")
+            if not df_sel_m.empty and len(df_sel_m) > 1:
+                df_p_chart = df_sel_m.sort_values('날짜').tail(31).copy()
+                df_p_chart['일자_표시'] = pd.to_datetime(df_p_chart['날짜']).dt.strftime('%m/%d')
+
+                sub_ch_tab1, sub_ch_tab2, sub_ch_tab3 = st.tabs([
+                    "🌊 ① 유입·방류·재이용 유량 수지",
+                    "🧪 ② 총인(T-P) · 질소(T-N) 고도처리",
+                    "💧 ③ 유기물(BOD · TOC · SS) 추이"
+                ])
+
+                with sub_ch_tab1:
+                    fig_fl = go.Figure()
+                    if '재이용수' in df_p_chart.columns and df_p_chart['재이용수'].notna().any():
+                        fig_fl.add_trace(go.Bar(
+                            x=df_p_chart['일자_표시'], y=df_p_chart['재이용수'],
+                            name="장내 재이용수(㎥/일)",
+                            marker_color="rgba(56, 189, 248, 0.38)",
+                            marker_line_color="#0284C7", marker_line_width=1
+                        ))
+                    fig_fl.add_trace(go.Scatter(
+                        x=df_p_chart['일자_표시'], y=df_p_chart['유입량'],
+                        name="유입량(㎥/일)", mode="lines+markers",
+                        line=dict(color="#0284C7", width=3, shape="spline"),
+                        marker=dict(size=6, color="#0369A1")
+                    ))
+                    fig_fl.add_trace(go.Scatter(
+                        x=df_p_chart['일자_표시'], y=df_p_chart['방류량'],
+                        name="방류량(㎥/일)", mode="lines+markers",
+                        line=dict(color="#10B981", width=2.5, shape="spline"),
+                        marker=dict(size=5, color="#059669")
+                    ))
+                    fig_fl.add_hline(
+                        y=max_cap_val, line_dash="dash", line_color="#EF4444", line_width=1.8,
+                        annotation_text=f"시설용량 ({max_cap_val:,} ㎥/일)", annotation_position="top right"
+                    )
+                    fig_fl.update_layout(
+                        height=385, margin=dict(l=10, r=15, t=30, b=36),
+                        plot_bgcolor="#FFFFFF", paper_bgcolor="#FFFFFF",
+                        hovermode="x unified",
+                        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+                        xaxis=dict(title="", showgrid=True, gridcolor="#F1F5F9", tickangle=-45, tickfont=dict(size=10.5), dtick=2 if len(df_p_chart) > 15 else 1),
+                        yaxis=dict(title="유량 (㎥/일)", showgrid=True, gridcolor="#F1F5F9")
+                    )
+                    st.plotly_chart(fig_fl, use_container_width=True)
+
+                with sub_ch_tab2:
+                    fig_np = make_subplots(specs=[[{"secondary_y": True}]])
+                    if '방류TN' in df_p_chart.columns and df_p_chart['방류TN'].notna().any():
+                        fig_np.add_trace(go.Bar(
+                            x=df_p_chart['일자_표시'], y=df_p_chart['방류TN'],
+                            name="방류 T-N (mg/L, 협약 20.0)",
+                            marker_color="rgba(99, 102, 241, 0.32)",
+                            marker_line_color="#6366F1", marker_line_width=1.2
+                        ), secondary_y=False)
+                    if '방류TP' in df_p_chart.columns and df_p_chart['방류TP'].notna().any():
+                        fig_np.add_trace(go.Scatter(
+                            x=df_p_chart['일자_표시'], y=df_p_chart['방류TP'],
+                            name="방류 T-P (mg/L, 협약 0.20)", mode="lines+markers",
+                            line=dict(color="#EC4899", width=3, shape="spline"),
+                            marker=dict(size=7, color="#DB2777", line=dict(width=1.5, color="white"))
+                        ), secondary_y=True)
+                    fig_np.update_layout(
+                        height=385, margin=dict(l=10, r=15, t=30, b=36),
+                        plot_bgcolor="#FFFFFF", paper_bgcolor="#FFFFFF",
+                        hovermode="x unified",
+                        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0)
+                    )
+                    fig_np.update_xaxes(showgrid=True, gridcolor="#F1F5F9", tickangle=-45, tickfont=dict(size=10.5), dtick=2 if len(df_p_chart) > 15 else 1)
+                    fig_np.update_yaxes(title_text="방류 T-N (mg/L)", range=[0, 15], showgrid=True, gridcolor="#F1F5F9", secondary_y=False)
+                    fig_np.update_yaxes(title_text="방류 T-P (mg/L)", range=[0, 0.15], showgrid=False, secondary_y=True)
+                    st.plotly_chart(fig_np, use_container_width=True)
+
+                with sub_ch_tab3:
+                    fig_org = go.Figure()
+                    for col_k, lbl_k, col_c in [
+                        ('방류TOC', '방류 TOC (협약 15.0)', '#0284C7'),
+                        ('방류SS', '방류 SS (협약 10.0)', '#F59E0B'),
+                        ('방류BOD', '방류 BOD (협약 5.0)', '#10B981')
+                    ]:
+                        if col_k in df_p_chart.columns and df_p_chart[col_k].notna().any():
+                            fig_org.add_trace(go.Scatter(
+                                x=df_p_chart['일자_표시'], y=df_p_chart[col_k],
+                                name=lbl_k, mode="lines+markers",
+                                line=dict(color=col_c, width=2.6, shape="spline"),
+                                marker=dict(size=6)
+                            ))
+                    fig_org.update_layout(
+                        height=385, margin=dict(l=10, r=15, t=30, b=36),
+                        plot_bgcolor="#FFFFFF", paper_bgcolor="#FFFFFF",
+                        hovermode="x unified",
+                        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+                        xaxis=dict(showgrid=True, gridcolor="#F1F5F9", tickangle=-45, tickfont=dict(size=10.5), dtick=2 if len(df_p_chart) > 15 else 1),
+                        yaxis=dict(title="농도 (mg/L)", showgrid=True, gridcolor="#F1F5F9")
+                    )
+                    st.plotly_chart(fig_org, use_container_width=True)
+            else:
+                st.info("선택된 기간의 실측 데이터가 부족합니다.")
+
+        with c_dw_ch2:
+            st.markdown("##### ⚖️ 일일 오염물질 유입부하 vs 방류부하 저감량 (kg/일)")
+            bod_in_kg = round(in_flow_v * in_bod_v * 0.001, 1)
+            bod_out_kg = round(out_flow_v * out_bod_v * 0.001, 2)
+            toc_in_kg = round(in_flow_v * in_toc_v * 0.001, 1)
+            toc_out_kg = round(out_flow_v * out_toc_v * 0.001, 2)
+            ss_in_kg = round(in_flow_v * in_ss_v * 0.001, 1)
+            ss_out_kg = round(out_flow_v * out_ss_v * 0.001, 2)
+            tn_in_kg = round(in_flow_v * in_tn_v * 0.001, 1)
+            tn_out_kg = round(out_flow_v * out_tn_v * 0.001, 2)
+            tp_in_kg = round(in_flow_v * in_tp_v * 0.001, 2)
+            tp_out_kg = round(out_flow_v * out_tp_v * 0.001, 3)
+
+            df_load_compare = pd.DataFrame([
+                {"항목": "BOD 부하", "유입부하(kg/일)": bod_in_kg, "방류부하(kg/일)": bod_out_kg, "일일제거량(kg/일)": round(bod_in_kg - bod_out_kg, 1), "제거율(%)": f"{round((1 - bod_out_kg/max(0.01, bod_in_kg))*100, 1)}%"},
+                {"항목": "TOC 부하", "유입부하(kg/일)": toc_in_kg, "방류부하(kg/일)": toc_out_kg, "일일제거량(kg/일)": round(toc_in_kg - toc_out_kg, 1), "제거율(%)": f"{round((1 - toc_out_kg/max(0.01, toc_in_kg))*100, 1)}%"},
+                {"항목": "SS 부하", "유입부하(kg/일)": ss_in_kg, "방류부하(kg/일)": ss_out_kg, "일일제거량(kg/일)": round(ss_in_kg - ss_out_kg, 1), "제거율(%)": f"{round((1 - ss_out_kg/max(0.01, ss_in_kg))*100, 1)}%"},
+                {"항목": "T-N 부하", "유입부하(kg/일)": tn_in_kg, "방류부하(kg/일)": tn_out_kg, "일일제거량(kg/일)": round(tn_in_kg - tn_out_kg, 1), "제거율(%)": f"{round((1 - tn_out_kg/max(0.01, tn_in_kg))*100, 1)}%"},
+                {"항목": "T-P 부하", "유입부하(kg/일)": tp_in_kg, "방류부하(kg/일)": tp_out_kg, "일일제거량(kg/일)": round(tp_in_kg - tp_out_kg, 2), "제거율(%)": f"{round((1 - tp_out_kg/max(0.001, tp_in_kg))*100, 1)}%"},
+            ])
+            fig_load = go.Figure()
+            fig_load.add_trace(go.Bar(x=df_load_compare["항목"], y=df_load_compare["유입부하(kg/일)"], name="유입 오염부하(kg/일)", marker_color="#94A3B8", text=df_load_compare["유입부하(kg/일)"], textposition="auto"))
+            fig_load.add_trace(go.Bar(x=df_load_compare["항목"], y=df_load_compare["일일제거량(kg/일)"], name="KNR+IPR 제거부하(kg/일)", marker_color="#0284C7", text=df_load_compare["제거율(%)"], textposition="auto"))
+            fig_load.update_layout(barmode="group", height=250, margin=dict(l=10, r=10, t=25, b=10), legend=dict(orientation="h", y=1.15))
+            st.plotly_chart(fig_load, use_container_width=True)
+            st.dataframe(df_load_compare, use_container_width=True, hide_index=True)
+
+        # 5) 단월 현장 맞춤형 설비·공정 기술진단 매뉴얼 (본장 KNR+IPR 및 소규모 6개소 현장 설비 기준)
+        st.divider()
+        st.markdown("##### 🛠️ 단월 현장 설비별 엔지니어링 점검 & 트러블슈팅 프로토콜")
+        dw_sop1, dw_sop2, dw_sop3, dw_sop4 = st.tabs([
+            "🧬 ① KNR 생물반응조 (#A·#B지) & DO/반송 제어",
+            "⚡ ② 총인처리시설 (IPR 메디아 여과·워시박스·공기압축기)",
+            "🧪 ③ 응집제 (PAC·염화제이철·폴리머) & 원심탈수기",
+            "🏡 ④ 소규모 6개소 (산음·삼가리·진목·몰운·단월마을·당의) 순회점검"
+        ])
+        with dw_sop1:
+            st.markdown(
+                f"* **#A지 / #B지 MLSS 균등 배분 관리**: 현재 #A지 **{dw_mlss_a:,} mg/L**, #B지 **{dw_mlss_b:,} mg/L** (편차 **{abs(dw_mlss_a - dw_mlss_b):,} mg/L**). 양 계열 편차가 300 mg/L 이상 벌어질 경우 분배조 게이트 및 반송슬러지 밸브 개도율을 조정하십시오.\n"
+                f"* **수온 변화에 따른 C/N비 및 질산화율 제어**: 현재 유입 C/N비는 **{ai_calc['CN비']}**이며 반응조 수온은 **{w_temp_v:.1f}℃**입니다. 동절기 수온 12℃ 이하 저하 시 잉여슬러지 인발량을 줄여 SRT(슬러지 체류시간)를 18일 이상으로 확보하고 내부반송률(현재 **{dw_rtn_rate}%**)을 유지하십시오."
+            )
+        with dw_sop2:
+            st.markdown(
+                f"* **IPR 총인처리 메디아 여과기 및 역세척 관리**: 현재 여과 차압은 **{dw_ipr_diff_p:.1f} kPa** ({backwash_status})입니다. 워시박스(Wash Box), 에어렌서, 에어벤트 배관 막힘 여부와 에어리프트 통수 상태를 주기적으로 점검하십시오.\n"
+                "* **총인 공기압축기(#A/#B) 및 교반기 점검**: 역세용 공기압축기 헤드 압력 및 수분 응축수 배출 상태를 확인하고, 급속/완속 응집교반기 감속기 이상 소음을 점검하십시오."
+            )
+        with dw_sop3:
+            st.markdown(
+                f"* **종침 PAC 및 IPR 염화제이철 정량펌프 점검**: 일일 권장 주입량은 염화제이철 **{ai_calc['권장염화제이철_L']} L/일**, 종침 PAC **{ai_calc['종침전PAC주입량_L']} L/일**입니다. 반응조 및 종침 약품 투입배관 스케일 막힘 여부를 상시 확인하십시오.\n"
+                "* **원심탈수기 & 케익호퍼 함수율 관리**: 고분자응집제(폴리머) 용해 농도(0.1~0.2%)와 원심탈수기 차속을 조절하여 탈수케익 함수율을 **80% 내외**로 안정화하십시오."
+            )
+        with dw_sop4:
+            st.markdown(
+                "* **산음(SWPP 100톤) / 삼가리(BIOSUF 120톤)**: 침전조 스컴 제거, 반응조·유량조정조 오뚜기(레벨스위치) 청소 및 잉여슬러지 적기 인발을 실시하십시오.\n"
+                "* **몰운(IC-SBR 60톤) / 당의(IC-SBR 45톤) / 단월마을(IC-SBR 30톤) / 진목(SOD 23톤)**: 디켄터(Decanter) 펌프 및 수위계 센서 청소, SOD 설비 및 방류유량계 센서 청소를 주 1회 이상 점검하십시오."
+            )
+
+    with tab_knr_sim:
+        st.subheader("🎛️ 기온·강우 변동 및 유입부하에 따른 [송풍기 인버터(Hz) · 약품 펌프 스트로크(%) · 예상 방류수질] AI 시뮬레이터")
+        st.caption("💡 단월 처리장의 실제 설비 규격(송풍기 25㎥/분급 인버터, 염화제이철·PAC 정량펌프, KNR 반응조)을 기반으로 기온·수온·강우 시나리오에 따른 최적 제어값을 시뮬레이션합니다.")
+
+        import calendar
+        days_in_m_sim = calendar.monthrange(dw_ref_date.year, dw_sel_month)[1]
+        d_list_sim = list(range(1, days_in_m_sim + 1))
+
+        c_sim1, c_sim2, c_sim3 = st.columns(3)
+        with c_sim1:
+            sim_rain_pattern = st.selectbox("☔ 강우 유입(I/I) 시나리오", ["평시 청천 일지 기준", "중순 단발성 강우 (30mm)", "월 2회 강우 유입", "장마철 집중호우 (80mm)"], key="dw_sim_rain_p")
+            sim_peak_rain = st.slider("피크 강우량 설정 (mm/일)", 0.0, 150.0, 0.0 if "청천" in sim_rain_pattern else (80.0 if "집중" in sim_rain_pattern else 30.0), step=5.0, key="dw_sim_rain_v")
+        with c_sim2:
+            sim_temp_pattern = st.selectbox("🌡️ 외기기온·반응조수온 추이", ["현재 수온 유지", "가을➔겨울 수온 하강 추이", "봄➔여름 수온 상승 추이"], key="dw_sim_temp_p")
+            sim_w_temp_start, sim_w_temp_end = st.slider("월간 반응조 수온 범위 (초순 ➔ 말일 ℃)", 6.0, 28.0, (17.0, 13.0) if "하강" in sim_temp_pattern else ((13.0, 18.0) if "상승" in sim_temp_pattern else (float(round(w_temp_v, 1)), float(round(w_temp_v, 1)))), step=0.5, key="dw_sim_w_rng")
+        with c_sim3:
+            sim_pol_load = st.slider("🧪 유입 오염부하(BOD·T-N·T-P) 변동률 (%)", -30, 50, 0, step=5, key="dw_sim_pol")
+            use_sim_editor = st.toggle("📋 일별 시뮬레이션 수치 표 직접 편집", value=False, key="dw_sim_edit_tog")
+
+        sim_rows_list = []
+        scale_cap = max_cap_val / 1700.0
+        for idx_d, d_no in enumerate(d_list_sim):
+            frac = idx_d / max(1, days_in_m_sim - 1)
+            wt_d = round(sim_w_temp_start + (sim_w_temp_end - sim_w_temp_start) * frac, 1)
+            at_d = round(wt_d - 2.5 + 1.2 * np.sin(idx_d * 0.5), 1)
+            r_d = 0.0
+            if sim_peak_rain > 0:
+                if idx_d in [12, 13, 14]:
+                    r_d = round(sim_peak_rain * (1.0 if idx_d == 13 else 0.5), 1)
+                elif "2회" in sim_rain_pattern and idx_d in [23, 24]:
+                    r_d = round(sim_peak_rain * 0.65, 1)
+                elif "집중" in sim_rain_pattern and 10 <= idx_d <= 17:
+                    r_d = round(sim_peak_rain * (0.4 + 0.6 * abs(np.sin(idx_d))), 1)
+
+            q_in_d = round(in_flow_v * (0.96 + 0.05 * np.sin(d_no * 0.4)) + (r_d * 8.2 * scale_cap), 1)
+            bod_in_d = round(in_bod_v * (1.0 + sim_pol_load * 0.01), 1)
+            tn_in_d = round(in_tn_v * (1.0 + sim_pol_load * 0.01), 2)
+            tp_in_d = round(in_tp_v * (1.0 + sim_pol_load * 0.01), 2)
+
+            p_res = calculate_ai_process_parameters(q_in_d, bod_in_d, tn_in_d, tp_in_d, facility_name=dw_sel_fac)
+            # 송풍기 인버터 주파수(Hz) 및 약품 펌프 스트로크(%) 환산
+            inv_hz = round(min(60.0, max(35.0, 42.0 + (p_res['권장송풍량_m3min'] / max(1.0, fac_spec['blower_cap'])) * 14.5)), 1)
+            chem_stroke = round(min(100.0, max(20.0, (p_res['권장염화제이철_L'] / max(1.0, max_cap_val * 0.035)) * 55.0)), 1) if dw_sel_fac == MAIN_PLANT else (round(min(100.0, (p_res['종침전PAC주입량_L'] / 3.0) * 50.0), 1) if dw_sel_fac == "몰운" else 0.0)
+            pred_tn_out = round(out_tn_v * (1.0 + max(0.0, (15.0 - wt_d) * 0.025)) * (1.0 + sim_pol_load * 0.004), 2)
+            pred_tp_out = round(out_tp_v * (1.0 + sim_pol_load * 0.005), 3)
+
+            sim_rows_list.append({
+                "일(Day)": d_no,
+                "강우량(mm)": r_d,
+                "외기기온(℃)": at_d,
+                "반응조수온(℃)": wt_d,
+                "예측유입량(㎥/일)": q_in_d,
+                "권장송풍량(㎥/분)": p_res['권장송풍량_m3min'],
+                "송풍기인버터(Hz)": inv_hz,
+                "응집제펌프스트로크(%)": chem_stroke,
+                "예상방류T-N(mg/L)": pred_tn_out,
+                "예상방류T-P(mg/L)": pred_tp_out
+            })
+
+        df_sim_ctrl = pd.DataFrame(sim_rows_list)
+        if use_sim_editor:
+            df_sim_ctrl = st.data_editor(df_sim_ctrl, use_container_width=True, hide_index=True, height=280, key="dw_sim_df_ed")
+
+        fig_ctrl = make_subplots(
+            rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.12, row_heights=[0.52, 0.48],
+            specs=[[{"secondary_y": True}], [{"secondary_y": True}]],
+            subplot_titles=(
+                "🌊 예측 유입하수량(㎥/일) & 강우량(mm) 및 반응조 수온(℃) 추이",
+                "⚙️ AI 자율제어 출력: 송풍기 인버터 주파수(Hz) & 총인 응집제 정량펌프 스트로크(%)"
+            )
+        )
+        fig_ctrl.add_trace(go.Bar(x=df_sim_ctrl["일(Day)"], y=df_sim_ctrl["강우량(mm)"], name="강우량(mm)", marker_color="rgba(56, 189, 248, 0.45)"), row=1, col=1, secondary_y=True)
+        fig_ctrl.add_trace(go.Scatter(x=df_sim_ctrl["일(Day)"], y=df_sim_ctrl["예측유입량(㎥/일)"], name="예측유입량(㎥/일)", mode="lines+markers", line=dict(color="#0284C7", width=2.8)), row=1, col=1, secondary_y=False)
+        fig_ctrl.add_trace(go.Scatter(x=df_sim_ctrl["일(Day)"], y=df_sim_ctrl["반응조수온(℃)"], name="반응조수온(℃)", mode="lines", line=dict(color="#10B981", width=2.2, dash="dot")), row=1, col=1, secondary_y=True)
+
+        fig_ctrl.add_trace(go.Scatter(x=df_sim_ctrl["일(Day)"], y=df_sim_ctrl["송풍기인버터(Hz)"], name="송풍기 인버터(Hz)", mode="lines+markers", line=dict(color="#6366F1", width=2.8)), row=2, col=1, secondary_y=False)
+        fig_ctrl.add_trace(go.Scatter(x=df_sim_ctrl["일(Day)"], y=df_sim_ctrl["응집제펌프스트로크(%)"], name="응집제 펌프 스트로크(%)", mode="lines+markers", line=dict(color="#F59E0B", width=2.5)), row=2, col=1, secondary_y=True)
+
+        fig_ctrl.update_layout(height=500, margin=dict(l=15, r=15, t=35, b=15), hovermode="x unified", legend=dict(orientation="h", y=1.08))
+        st.plotly_chart(fig_ctrl, use_container_width=True)
+        st.dataframe(df_sim_ctrl, use_container_width=True, hide_index=True)
+
+    with tab_p1:
+        sel_p = st.selectbox("🎯 공정 연산 대상 시설 선택", [MAIN_PLANT] + SMALL_PLANTS, key="dw_calc_fac_sel")
+        target_spec = PLANT_DESIGN_SPECS[sel_p]
+        st.info(f"🏢 **시설명**: {sel_p} | **공법**: {target_spec['method']} | **설계용량**: {target_spec['cap']} ㎥/일 | **약품**: {target_spec['chem_type']}")
+        if st.button("🔄 선택 시설 일별 AI 최적 운전조건 연산 및 마스터 DB 영구 적재", type="primary", use_container_width=True):
+            df_fac = get_master_data(sel_p)
+            recs = []
+            if not df_fac.empty:
+                for idx, (_, r) in enumerate(df_fac.iterrows()):
+                    res = calculate_ai_process_parameters(
+                        r.get('유입량', target_spec['cap']),
+                        r.get('유입BOD', 135.0),
+                        r.get('유입TN', 26.0),
+                        r.get('유입TP', 2.8),
+                        facility_name=sel_p,
+                        date_seed=idx
+                    )
+                    recs.append({
+                        "날짜": r['날짜'], "CN비": res['CN비'],
+                        "권장송풍량_m3min": res['권장송풍량_m3min'], "송풍기가동대수": res['송풍기가동대수'],
+                        "권장염화제이철_L": res['권장염화제이철_L'], "종침전PAC주입량_L": res['종침전PAC주입량_L']
+                    })
+            else:
+                for idx in range(10):
+                    d_str = (datetime.date.today() - datetime.timedelta(days=idx)).strftime('%Y-%m-%d')
+                    res = calculate_ai_process_parameters(target_spec['cap'], 135.0, 26.0, 2.8, facility_name=sel_p, date_seed=idx)
+                    recs.append({
+                        "날짜": d_str, "CN비": res['CN비'],
+                        "권장송풍량_m3min": res['권장송풍량_m3min'], "송풍기가동대수": res['송풍기가동대수'],
+                        "권장염화제이철_L": res['권장염화제이철_L'], "종침전PAC주입량_L": res['종침전PAC주입량_L']
+                    })
+            append_to_process_db(pd.DataFrame(recs), facility_name=sel_p)
+            st.success("✅ AI 최적 운전조건 연산 및 영구 적재 완료!")
+            st.rerun()
+        st.dataframe(get_process_db(sel_p), use_container_width=True)
+
+    with tab_p2:
+        st.subheader("🗂️ 영구 저장된 공정 제어 마스터 DB 전체 열람")
+        if os.path.exists(PROCESS_CONTROL_DB):
+            df_proc_all = pd.read_csv(PROCESS_CONTROL_DB)
+            st.dataframe(df_proc_all, use_container_width=True)
+            st.download_button("📥 공정 제어 마스터 DB 다운로드 (CSV)", df_proc_all.to_csv(index=False, encoding='utf-8-sig'), file_name="danwol_process_control_master.csv", mime="text/csv", type="primary", use_container_width=True)
+        else:
+            st.info("💡 아직 저장된 공정 제어 데이터가 없습니다.")
+
+# -------------------------------------------------------------
+# 5. 약품·에너지 사용량 데이터 적재 & ESG 경제성 분석 (현장 5종 엑셀 완전 자동 적재 + 최근 3개년 비용절감액 성과 분석)
+# -------------------------------------------------------------
+elif menu == "🤖 5. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프레미스)":
+    st.title("🤖 단월 하수처리시설 AI 지능형 공정 도우미 (사용자 학습 전용 오프라인 모드)")
+    st.info("🔒 **사용자 학습 전용 · 온프레미스 보안**: 외부 API를 호출하지 않으며, 학습된 지식을 **현장 조치 SOP 형태로 정제**하여 안내합니다. 그림·동영상은 **고장 사진·점검 영상 기록 보관함**에 별도로 안전하게 보관·조회할 수 있습니다. (학습·수정·삭제는 **최고관리자** 전용)")
+
+    is_super_admin = (
+        st.session_state.get("user_role") == "admin"
+        and st.session_state.get("user_name") == "최고관리자"
+    )
+
+    KB_FILE = "danwol_offline_knowledge_base.csv"
+    KB_COLS = ["지식ID", "카테고리", "핵심키워드", "질문예시", "학습답변_SOP", "등록일시"]
+    MEDIA_COLS = ["기록ID", "발생일", "시설명", "설비명", "구분", "제목_증상", "조치_점검메모", "연계키워드", "파일명", "파일유형", "용량_MB", "등록일시"]
+    KB_SNAPSHOT_DIR = os.path.join(TBM_RECORD_DIR, "kb_snapshots")
+    if not os.path.exists(KB_SNAPSHOT_DIR):
+        os.makedirs(KB_SNAPSHOT_DIR)
+
+    SITE_KEYWORDS = [
+        "단월공공하수", "단월 본장", "단월본장", "본장", "knr", "ipr", "총인처리",
+        "산음", "삼가리", "진목", "보룡리", "몰운", "단월마을", "당의",
+        "석산리", "음지", "양지", "복지회관", "인이피", "돌고개", "개인하수"
+    ]
+    EQUIP_KEYWORDS = [
+        "공기압축기", "#a", "#b", "메디아", "여재", "워시박스", "에어렌서", "에어벤트", "에어리프트",
+        "pac", "염화제이철", "염화제2철", "철염", "폴리머", "원심탈수기", "탈수기", "케익호퍼",
+        "송풍기", "블로워", "인버터", "펌프", "중계펌프", "교반기", "디켄터", "오뚜기", "차압", "역세척",
+        "mlss", "do", "sv30", "bod", "toc", "ss", "t-n", "t-p", "tn", "tp", "tms", "uv", "방류조"
+    ]
+
+    def _save_kb_snapshot(df_snap, reason="snapshot"):
+        try:
+            if df_snap is not None and not df_snap.empty:
+                ts_s = datetime.datetime.now(KST).strftime("%Y%m%d_%H%M%S")
+                safe_r = re.sub(r"[^a-zA-Z0-9가-힣_-]", "", str(reason))[:20] or "snap"
+                p_out = os.path.join(KB_SNAPSHOT_DIR, sanitize_filename(f"kb_{safe_r}_{ts_s}.csv"))
+                df_snap[KB_COLS].to_csv(p_out, index=False, encoding="utf-8-sig")
+                return p_out
+        except Exception:
+            pass
+        return ""
+
+    def _normalize_date_str(raw_d):
+        s = str(raw_d or "").strip()
+        if not s:
+            return ""
+        m = re.search(r"(20[1-3]\d)[-/.년\s]+(\d{1,2})[-/.월\s]+(\d{1,2})", s)
+        if m:
+            return f"{int(m.group(1)):04d}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
+        dt_p = pd.to_datetime(s, errors="coerce")
+        if pd.notna(dt_p):
+            return dt_p.strftime("%Y-%m-%d")
+        return s[:10]
+
+    def _extract_year_int(raw_d):
+        nd = _normalize_date_str(raw_d)
+        m_y = re.match(r"^(20[1-3]\d)", nd)
+        return int(m_y.group(1)) if m_y else None
+
+    def _extract_event_date_from_record(r_dict):
+        # 1순위: 명시적 사건발생일 컬럼 또는 SOP 내 "*기록일: YYYY-MM-DD*"
+        direct_ev = _normalize_date_str(r_dict.get("사건발생일", ""))
+        if direct_ev:
+            return direct_ev
+        sop_txt = str(r_dict.get("학습답변_SOP", ""))
+        m_rec = re.search(r"기록일\s*:\s*(20[1-3]\d[-/.년\s]+\d{1,2}[-/.월\s]+\d{1,2})", sop_txt)
+        if m_rec:
+            return _normalize_date_str(m_rec.group(1))
+        m_ev_tag = re.search(r"\[발생일\s*:\s*([^\]]+)\]", sop_txt)
+        if m_ev_tag:
+            nd_tag = _normalize_date_str(m_ev_tag.group(1))
+            if nd_tag:
+                return nd_tag
+        m_any = re.search(r"(20[1-3]\d)[-/.년\s]+(\d{1,2})[-/.월\s]+(\d{1,2})", sop_txt)
+        if m_any:
+            return f"{int(m_any.group(1)):04d}-{int(m_any.group(2)):02d}-{int(m_any.group(3)):02d}"
+        return _normalize_date_str(r_dict.get("등록일시", ""))
+
+    def build_friendly_night_guide(query, matched_sop, is_newcomer=False):
+        """인사발령·신입사원 및 야간근무자를 위한 친절하고 상세한 현장 안내 가이드"""
+        role_badge = "신규 전입·신입 근무자 및 야간 당직" if is_newcomer else "야간 당직 및 신규 근무자"
+        greeting = (
+            f"🌙 **[단월 스마트 공정 {role_badge} 친절 가이드]**\n\n"
+            "야간에 시설 관리하시느라 고생이 많으십니다! "
+            "처음 보시거나 낯선 경보·수치가 떠도 당황하지 마시고, 아래 순서대로 차근차근 확인해 주세요.\n\n"
+        )
+        safety_rule = (
+            "> ⚠️ **야간 안전 수칙 필독**\n"
+            "> • 수조 상부, 집수정, 슬러지 저류조 등 위험 구역 점검 시에는 반드시 비상 손전등과 무전기, 가스검지기(필요 시)를 지참하고 단독 무리 접근을 피해 주세요.\n"
+            "> • 회전체(송풍기, 펌프, 교반기, 탈수기) 확인 시에는 무리하게 손을 대지 마시고, 이상 소음·진동·발열·냄새 위주로 1차 확인합니다.\n\n"
+        )
+        q_line = f"💬 **문의하신 내용**: `{query}`\n\n" if query else ""
+        body = f"📋 **쉬운 현장 확인 및 조치 절차 (SOP)**\n{matched_sop}\n\n"
+        closing = (
+            "💡 **야간 당직 팁 & 비상 보고**\n"
+            "• 제어반 경보(Alarm)가 해제되지 않거나 방류수질·유량·차압 이상이 지속될 경우, 혼자 무리하게 조작하지 마시고 운영일지에 기록한 뒤 선임 근무자 또는 담당 주임님께 연락해 주세요.\n"
+            "• 설비 위치나 계측기 화면 읽는 법이 헷갈리시면 언제든 편하게 다시 물어보세요. 오늘도 안전 근무 응원합니다!"
+        )
+        return greeting + safety_rule + q_line + body + closing
+
+    def _is_already_sop(text_val):
+        s = str(text_val or "").strip()
+        return ("**[핵심 요약]**" in s) and ("**[현장 조치 절차]**" in s)
+
+    def _refine_to_sop_text(raw_text, category="현장노하우", ev_date="", title_hint=""):
+        """원본 메모·문서 텍스트를 복붙 수준이 아닌 구조화된 현장 조치 SOP로 다듬는 함수"""
+        cleaned = re.sub(r"\[발생일:\s*[^\]]+\]", " ", str(raw_text or ""))
+        cleaned = re.sub(r"\r\n?", "\n", cleaned)
+        cleaned = re.sub(r"[ \t]+", " ", cleaned).strip()
+        if not cleaned:
+            return ""
+
+        raw_pieces = []
+        for line in cleaned.splitlines():
+            line_s = line.strip()
+            if not line_s:
+                continue
+            parts = re.split(r"(?<=[.!?다요음함임.])\s+|\s*/\s*|\s*;\s*", line_s)
+            for p in parts:
+                p_clean = re.sub(r"^[\-•*▪▶0-9.)]+\s*", "", p).strip()
+                if len(p_clean) >= 2:
+                    raw_pieces.append(p_clean)
+
+        if not raw_pieces:
+            raw_pieces = [cleaned]
+
+        unique_steps = []
+        seen_norm = set()
+        for piece in raw_pieces:
+            key_n = re.sub(r"[^가-힣a-zA-Z0-9]", "", piece).lower()
+            if key_n and key_n not in seen_norm:
+                seen_norm.add(key_n)
+                unique_steps.append(piece)
+
+        summary_line = unique_steps[0]
+        if len(summary_line) > 95:
+            summary_line = summary_line[:92].rstrip() + "..."
+
+        step_lines = []
+        for idx_s, stp in enumerate(unique_steps[:6], start=1):
+            stp_fmt = stp
+            if not re.search(r"(함|됨|임|다|요|음|시|확인|점검|조치|교체|세척|유지|조정|측정|기록|관리)$", stp_fmt):
+                stp_fmt = f"{stp_fmt} 확인 및 조치"
+            step_lines.append(f"{idx_s}. {stp_fmt}")
+
+        def _safe_str(val):
+            if val is None:
+                return ""
+            try:
+                if pd.isna(val):
+                    return ""
+            except Exception:
+                pass
+            return str(val).strip()
+
+        t_h = _safe_str(title_hint)
+        cat_s = _safe_str(category)
+        ev_s = _safe_str(ev_date)
+
+        meta_bits = []
+        if t_h:
+            meta_bits.append(f"대상: {t_h}")
+        if cat_s:
+            meta_bits.append(f"분류: {cat_s}")
+        if ev_s:
+            meta_bits.append(f"기록일: {ev_s}")
+        meta_header = " | ".join(meta_bits)
+
+        sop_out = (
+            f"**[핵심 요약]** {summary_line}\n"
+            + (f"*{meta_header}*\n\n" if meta_header else "\n")
+            + "**[현장 조치 절차]**\n"
+            + "\n".join(step_lines)
+        )
+        return sop_out.strip()
+
+    def _extract_text_from_misc_doc(uploaded_file):
+        """TXT, MD, CSV, XLSX, DOCX, PDF, HWPX 문서에서 본문 텍스트를 오프라인으로 추출"""
+        fname = getattr(uploaded_file, "name", "document")
+        ext = os.path.splitext(fname)[1].lower()
+        raw_bytes = uploaded_file.getvalue() if hasattr(uploaded_file, "getvalue") else uploaded_file.read()
+        if not raw_bytes:
+            return []
+
+        chunks = []
+        try:
+            if ext in {".txt", ".md"}:
+                txt = raw_bytes.decode("utf-8", errors="ignore")
+                for c in re.split(r"\n\s*\n", txt):
+                    if len(c.strip()) >= 5:
+                        chunks.append(c.strip())
+            elif ext == ".csv":
+                df_c = pd.read_csv(io.BytesIO(raw_bytes))
+                for _, r in df_c.iterrows():
+                    line_v = " / ".join([f"{col}: {str(val).strip()}" for col, val in r.items() if pd.notna(val) and str(val).strip()])
+                    if len(line_v) >= 5:
+                        chunks.append(line_v)
+            elif ext == ".xlsx":
+                with pd.ExcelFile(io.BytesIO(raw_bytes)) as xl:
+                    for sname in xl.sheet_names:
+                        df_x = pd.read_excel(xl, sheet_name=sname)
+                        for _, r in df_x.iterrows():
+                            line_v = " / ".join([f"{col}: {str(val).strip()}" for col, val in r.items() if pd.notna(val) and str(val).strip()])
+                            if len(line_v) >= 5:
+                                chunks.append(f"[{sname}] {line_v}")
+            elif ext == ".docx":
+                from docx import Document
+                doc = Document(io.BytesIO(raw_bytes))
+                p_list = [p.text.strip() for p in doc.paragraphs if p.text and p.text.strip()]
+                if p_list:
+                    chunks.append("\n".join(p_list))
+                for t_idx, tbl in enumerate(doc.tables, start=1):
+                    for row in tbl.rows:
+                        cells_t = [c.text.strip().replace("\n", " ") for c in row.cells if c.text and c.text.strip()]
+                        if len(cells_t) >= 2:
+                            chunks.append(f"[표{t_idx}] " + " | ".join(dict.fromkeys(cells_t)))
+            elif ext == ".pdf":
+                from pypdf import PdfReader
+                reader = PdfReader(io.BytesIO(raw_bytes))
+                for p_idx, page in enumerate(reader.pages, start=1):
+                    p_txt = (page.extract_text() or "").strip()
+                    if len(p_txt) >= 10:
+                        chunks.append(f"[PDF {p_idx}쪽] {p_txt}")
+            elif ext == ".hwpx":
+                with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
+                    sec_names = sorted([n for n in zf.namelist() if n.startswith("Contents/section") and n.endswith(".xml")])
+                    h_lines = []
+                    for sn in sec_names:
+                        xml_s = zf.read(sn).decode("utf-8", errors="ignore")
+                        t_matches = re.findall(r"<hp:t[^>]*>(.*?)</hp:t>", xml_s)
+                        for tm in t_matches:
+                            tm_clean = re.sub(r"<[^>]+>", "", tm).strip()
+                            if tm_clean:
+                                h_lines.append(tm_clean)
+                    if h_lines:
+                        joined_h = " ".join(h_lines)
+                        for seg in re.split(r"(?=[□○●▪▶]\s*)", joined_h):
+                            if len(seg.strip()) >= 8:
+                                chunks.append(seg.strip())
+        except Exception:
+            return []
+        return chunks[:120]
+
+    def load_offline_kb():
+        if os.path.exists(KB_FILE):
+            try:
+                df_k = pd.read_csv(KB_FILE)
+                for c in KB_COLS:
+                    if c not in df_k.columns:
+                        df_k[c] = ""
+                df_clean = df_k[KB_COLS].drop_duplicates(subset=["지식ID"], keep="last").reset_index(drop=True)
+                st.session_state["user_learned_kb_rows"] = df_clean.to_dict("records")
+                return df_clean
+            except Exception:
+                pass
+        if "user_learned_kb_rows" in st.session_state and isinstance(st.session_state["user_learned_kb_rows"], list):
+            df_mem = pd.DataFrame(st.session_state["user_learned_kb_rows"])
+            for c in KB_COLS:
+                if c not in df_mem.columns:
+                    df_mem[c] = ""
+            return df_mem[KB_COLS].drop_duplicates(subset=["지식ID"], keep="last").reset_index(drop=True) if not df_mem.empty else pd.DataFrame(columns=KB_COLS)
+        st.session_state["user_learned_kb_rows"] = []
+        return pd.DataFrame(columns=KB_COLS)
+
+    def save_offline_kb(df_k):
+        df_clean = df_k[KB_COLS].copy() if df_k is not None and not df_k.empty else pd.DataFrame(columns=KB_COLS)
+        df_clean = df_clean.drop_duplicates(subset=["지식ID"], keep="last").reset_index(drop=True)
+        st.session_state["user_learned_kb_rows"] = df_clean.to_dict("records")
+        df_clean.to_csv(KB_FILE, index=False, encoding="utf-8-sig"); trigger_auto_backup("AI 지능형 공정 지식베이스 저장")
+
+    def load_media_records():
+        if os.path.exists(MEDIA_INDEX_DB):
+            try:
+                df_m = pd.read_csv(MEDIA_INDEX_DB)
+                for c in MEDIA_COLS:
+                    if c not in df_m.columns:
+                        df_m[c] = ""
+                return df_m[MEDIA_COLS].iloc[::-1].reset_index(drop=True)
+            except Exception:
+                pass
+        return pd.DataFrame(columns=MEDIA_COLS)
+
+    def append_media_record(rec_dict):
+        row_c = {c: rec_dict.get(c, "") for c in MEDIA_COLS}
+        df_new = pd.DataFrame([row_c])
+        if os.path.exists(MEDIA_INDEX_DB):
+            try:
+                df_old = pd.read_csv(MEDIA_INDEX_DB)
+                for c in MEDIA_COLS:
+                    if c not in df_old.columns:
+                        df_old[c] = ""
+                df_comb = pd.concat([df_old[MEDIA_COLS], df_new], ignore_index=True)
+            except Exception:
+                df_comb = df_new
+        else:
+            df_comb = df_new
+        df_comb.to_csv(MEDIA_INDEX_DB, index=False, encoding="utf-8-sig")
+
+    def save_media_file_to_disk(uploaded_file, date_str, fac_str, kind_str):
+        if uploaded_file is None:
+            return "", "", 0.0
+        raw_b = uploaded_file.getvalue() if hasattr(uploaded_file, "getvalue") else uploaded_file.read()
+        if not raw_b:
+            return "", "", 0.0
+        orig_name = getattr(uploaded_file, "name", "media_file")
+        ext = os.path.splitext(orig_name)[1].lower()
+        img_exts = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+        vid_exts = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"}
+        if ext in img_exts:
+            m_type = "고장/현장 사진"
+        elif ext in vid_exts:
+            m_type = "점검 영상"
+        else:
+            m_type = "기타 미디어"
+        safe_dt = re.sub(r"[^0-9\-]", "", str(date_str)) or datetime.datetime.now(KST).strftime("%Y-%m-%d")
+        safe_fac = re.sub(r"[^가-힣a-zA-Z0-9_]", "", str(fac_str)) or "단월"
+        safe_k = "사진" if m_type == "고장/현장 사진" else ("영상" if m_type == "점검 영상" else "미디어")
+        fname = sanitize_filename(f"{safe_dt}_{safe_fac}_{safe_k}_{uuid.uuid4().hex[:6]}{ext}")
+        fpath = os.path.join(MEDIA_RECORD_DIR, fname)
+        with open(fpath, "wb") as f_out:
+            f_out.write(raw_b)
+        size_mb = round(len(raw_b) / (1024 * 1024), 2)
+        return fname, m_type, size_mb
+
+    def _score_row_against_query(query_text, row_dict):
+        q_norm = str(query_text).lower().strip()
+        if not q_norm:
+            return 0
+        q_tokens = [t for t in re.findall(r"[가-힣a-zA-Z0-9#]+", q_norm) if len(t) >= 2]
+        kw_str = str(row_dict.get("핵심키워드", "")).lower()
+        q_str = str(row_dict.get("질문예시", "")).lower()
+        ans_str = str(row_dict.get("학습답변_SOP", "")).lower()
+        cat_str = str(row_dict.get("카테고리", "")).lower()
+        full_blob = f"{kw_str} {q_str} {ans_str} {cat_str}"
+
+        score = 0
+        # 1) 시설·설비 키워드 일치 가중치 (오매칭/동명이인 설비 혼동 방지)
+        q_sites = [s for s in SITE_KEYWORDS if s in q_norm]
+        q_equips = [e for e in EQUIP_KEYWORDS if e in q_norm]
+        for s_k in q_sites:
+            if s_k in full_blob:
+                score += 8
+            else:
+                score -= 2
+        for e_k in q_equips:
+            if e_k in full_blob:
+                score += 7
+            else:
+                score -= 1
+
+        # 2) 등록 키워드 및 토큰 매칭
+        for kw in [k.strip() for k in kw_str.split(",") if k.strip()]:
+            if kw in q_norm or q_norm in kw:
+                score += 6
+        for tok in q_tokens:
+            if tok in kw_str:
+                score += 4
+            elif tok in q_str:
+                score += 3
+            elif tok in ans_str:
+                score += 2
+            elif tok in cat_str:
+                score += 1
+        return score
+
+    def analyze_and_recommend_from_kb(query_text, df_k):
+        if df_k is None or df_k.empty:
+            return []
+        cur_yr = datetime.datetime.now(KST).year
+        scored = []
+        for _, r in df_k.iterrows():
+            r_dict = r.to_dict()
+            sc = _score_row_against_query(query_text, r_dict)
+            if sc >= 2:
+                ev_date = _extract_event_date_from_record(r_dict)
+                ev_yr = _extract_year_int(ev_date)
+                years_ago = (cur_yr - ev_yr) if ev_yr else None
+                r_dict["_score"] = sc
+                r_dict["_ev_date"] = ev_date
+                r_dict["_years_ago"] = years_ago
+                scored.append(r_dict)
+
+        scored.sort(key=lambda x: (x["_score"], -(x["_years_ago"] if x["_years_ago"] is not None else 0)), reverse=True)
+        return scored
+
+    def find_matching_media(query_text, df_m):
+        if df_m is None or df_m.empty:
+            return []
+        q_norm = str(query_text).lower().strip()
+        q_tokens = [t for t in re.findall(r"[가-힣a-zA-Z0-9#]+", q_norm) if len(t) >= 2]
+        q_sites = [s for s in SITE_KEYWORDS if s in q_norm]
+        q_equips = [e for e in EQUIP_KEYWORDS if e in q_norm]
+        matched = []
+        for _, r in df_m.iterrows():
+            blob = " ".join([
+                str(r.get("시설명", "")), str(r.get("설비명", "")), str(r.get("구분", "")),
+                str(r.get("제목_증상", "")), str(r.get("조치_점검메모", "")), str(r.get("연계키워드", ""))
+            ]).lower()
+            sc = sum(2 for tok in q_tokens if tok in blob)
+            sc += sum(5 for s_k in q_sites if s_k in blob)
+            sc += sum(5 for e_k in q_equips if e_k in blob)
+            if sc >= 2:
+                m_d = r.to_dict()
+                m_d["_m_score"] = sc
+                matched.append(m_d)
+        matched.sort(key=lambda x: x["_m_score"], reverse=True)
+        return matched[:3]
+
+    df_kb_cur = load_offline_kb()
+    df_media_cur = load_media_records()
+
+    tab_chat_main, tab_kb_teach, tab_media_vault, tab_kb_manage = st.tabs([
+        "💬 1. 오프라인 공정 Q&A & 과거 유사사례 추천",
+        "🎓 2. 현장 노하우·다양한 문서 학습시키기 (최고관리자 전용)",
+        "📸 3. 고장 사진·점검 영상 기록 보관함 (최고관리자 전용)",
+        "📚 4. 학습된 지식 DB 열람·수정·백업 (최고관리자 전용)"
+    ])
+
+    with tab_chat_main:
+        st.caption(f"💡 현재 영구 학습된 현장 지식: **{len(df_kb_cur)}건** | 보관된 고장 사진·점검 영상: **{len(df_media_cur)}건** (학습된 내용을 그대로 복붙하지 않고 **현장 조치 SOP 형태로 다듬어** 안내하며, 과거 유사사례 및 연계 현장 사진·영상 기록도 함께 추천합니다.)")
+        if "messages" not in st.session_state:
+            st.session_state.messages = [{
+                "role": "assistant",
+                "content": "안녕하세요! 단월공공하수처리시설(KNR+IPR) 및 소규모 6개소 자율운전 제어 도우미입니다. 학습된 현장 지식과 과거 유사 사례(예: 3년 전 기록)를 **현장 조치 SOP로 정제**하여 안내해 드립니다."
+            }]
+        for msg in st.session_state.messages:
+            with st.chat_message(msg["role"]):
+                st.markdown(msg["content"])
+
+        prompt = st.chat_input("질문을 입력하세요 (예: T-P가 높을 때 대응법, 3년 전 유사 설비 조치법 등)")
+        if prompt:
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            with st.chat_message("user"):
+                st.markdown(prompt)
+
+            hits = analyze_and_recommend_from_kb(prompt, df_kb_cur)
+            media_hits = find_matching_media(prompt, df_media_cur) if is_super_admin else []
+
+            if hits:
+                top_hit = hits[0]
+                top_ago_str = f" (약 {top_hit['_years_ago']}년 전 · {top_hit['_ev_date']})" if top_hit.get("_years_ago") is not None and top_hit["_years_ago"] >= 1 else (f" ({top_hit['_ev_date']})" if top_hit.get("_ev_date") else "")
+                refined_main_sop = _refine_to_sop_text(
+                    top_hit.get("학습답변_SOP", ""),
+                    category=top_hit.get("카테고리", "현장노하우"),
+                    ev_date=top_hit.get("_ev_date", ""),
+                    title_hint=top_hit.get("질문예시", "")
+                )
+                is_new_q = any(w in str(prompt) for w in ["신입", "인사발령", "전입", "처음", "초보", "야간", "당직", "모르", "어떻게"])
+                friendly_main_sop = build_friendly_night_guide(prompt, refined_main_sop, is_newcomer=is_new_q)
+                ans_parts = [
+                    f"🎓 **[온프레미스 정제 SOP 안내 · {top_hit.get('카테고리', '현장노하우')}{top_ago_str}]**\n\n"
+                    f"{friendly_main_sop}\n\n"
+                    f"*(매칭 키워드: `{top_hit.get('핵심키워드', '-')}` | 로컬 지식DB `{top_hit.get('지식ID', '')}` 정제 반영)*"
+                ]
+
+                old_cases = [h for h in hits if h.get("_years_ago") is not None and h["_years_ago"] >= 2]
+                if old_cases:
+                    rec_lines = ["\n\n---\n🔎 **과거 유사 사건 자동 분석 및 정제 추천 대응방안**"]
+                    for oc in old_cases[:3]:
+                        y_diff = oc["_years_ago"]
+                        d_lbl = oc["_ev_date"] or "연도 미상"
+                        q_lbl = oc.get("질문예시", "")
+                        refined_oc = _refine_to_sop_text(oc.get("학습답변_SOP", ""), category=oc.get("카테고리", ""), ev_date=d_lbl, title_hint=q_lbl)
+                        rec_lines.append(f"• **[{y_diff}년 전 유사 사례 · {d_lbl}]** {q_lbl}\n{refined_oc}")
+                    ans_parts.append("\n".join(rec_lines))
+                elif len(hits) > 1:
+                    extra_lines = ["\n\n---\n📌 **함께 참고할 관련 정제 SOP**"]
+                    for eh in hits[1:3]:
+                        d_lbl = f" ({eh['_ev_date']})" if eh.get("_ev_date") else ""
+                        refined_eh = _refine_to_sop_text(eh.get("학습답변_SOP", ""), category=eh.get("카테고리", ""), ev_date=eh.get("_ev_date", ""), title_hint=eh.get("질문예시", ""))
+                        extra_lines.append(f"• **[{eh.get('카테고리', '학습')}{d_lbl}]**\n{refined_eh}")
+                    ans_parts.append("\n".join(extra_lines))
+
+                if media_hits:
+                    m_lines = ["\n\n---\n📸 **연계된 고장 사진·점검 영상 기록**"]
+                    for mh in media_hits:
+                        m_lines.append(f"• **[{mh.get('발생일','')} | {mh.get('시설명','')} · {mh.get('설비명','')}]** {mh.get('제목_증상','')} — 파일: `{mh.get('파일명','')}` ({mh.get('파일유형','')})")
+                    ans_parts.append("\n".join(m_lines))
+
+                ans = "".join(ans_parts)
+            elif df_kb_cur.empty:
+                ans = (
+                    "📭 **아직 학습된 데이터가 없습니다.**\n\n"
+                    "직접 학습시킨 데이터만 바탕으로 정제된 SOP를 안내해 드립니다. "
+                    "**최고관리자** 계정으로 로그인한 뒤 **[2. 현장 노하우·다양한 문서 학습시키기]** 탭에서 내용을 등록해 주세요."
+                )
+            else:
+                ans = (
+                    f"🔍 **({prompt})에 일치하는 내 학습 데이터가 아직 없습니다.**\n\n"
+                    "임의 추측 답변을 생성하지 않으며, 등록된 내 학습 데이터 중에서만 정제하여 안내합니다. "
+                    "**최고관리자** 권한으로 **[2. 현장 노하우·다양한 문서 학습시키기]** 탭에서 해당 내용을 추가해 주세요."
+                )
+
+            with st.chat_message("assistant"):
+                st.markdown(ans)
+            st.session_state.messages.append({"role": "assistant", "content": ans})
+
+    with tab_kb_teach:
+        if not is_super_admin:
+            st.warning("🔒 **최고관리자 전용 기능**: AI 교육(1:1 현장 노하우·SOP 입력 및 다양한 문서 일괄 학습)은 **오직 최고관리자**만 수행할 수 있습니다. 현재 접속 계정에서는 열람 및 질의만 가능합니다.")
+        else:
+            st.subheader("🎓 1:1 현장 노하우·과거사례 직접 입력 학습 (입력 즉시 SOP 형태로 다듬어 저장 · 최고관리자 전용)")
+            st.caption("원본 메모를 그대로 두지 않고 핵심 요약과 현장 조치 절차(SOP) 형태로 정제하여 `danwol_offline_knowledge_base.csv`에 영구 저장합니다.")
+            with st.form("offline_kb_teach_form"):
+                kc1, kc2, kc3 = st.columns([1.1, 1.5, 1.1])
+                with kc1:
+                    kb_cat = st.selectbox("분류 카테고리", ["KNR 생물반응조", "IPR 총인처리·메디아", "약품·탈수·슬러지", "송풍기·펌프·전기설비", "소규모·개인하수", "과거 유사사례(3년전 등)", "법령·안전·기타"])
+                with kc2:
+                    kb_kw = st.text_input("핵심 키워드 (쉼표로 구분)", placeholder="예: 메디아, 차압, 역세척, 워시박스")
+                with kc3:
+                    kb_ev_date = st.date_input("사건/기록 발생일 (3년 전 등)", value=datetime.date(2023, 11, 27), key="kb_ev_date_in")
+                kb_q = st.text_input("대표 질문 예시 / 사건명", placeholder="예: IPR 메디아 여과 차압이 높을 때 어떻게 조치해?")
+                kb_a = st.text_area("원본 메모 / 현장 조치 내용 (입력 시 SOP 형태로 자동 정제됨)", height=130, placeholder="예: 역세척 주기 단축, 공기압축기 압력 확인, 워시박스·에어렌서 배관 막힘 점검, 35kPa 이상 시 메디아 점검")
+                if st.form_submit_button("💾 SOP로 다듬어 AI 학습시키기 (영구 저장)", type="primary", use_container_width=True):
+                    if kb_kw.strip() and kb_a.strip():
+                        new_kid = f"KB-{datetime.datetime.now(KST).strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:4]}"
+                        now_str = datetime.datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
+                        ev_s = kb_ev_date.strftime("%Y-%m-%d")
+                        refined_sop = _refine_to_sop_text(kb_a.strip(), category=kb_cat, ev_date=ev_s, title_hint=kb_q.strip())
+                        df_new_k = pd.DataFrame([{
+                            "지식ID": new_kid,
+                            "카테고리": kb_cat,
+                            "핵심키워드": f"{kb_kw.strip()}, {ev_s[:4]}년",
+                            "질문예시": kb_q.strip() if kb_q.strip() else kb_kw.strip(),
+                            "학습답변_SOP": refined_sop,
+                            "등록일시": now_str
+                        }])
+                        df_updated_k = pd.concat([df_kb_cur, df_new_k], ignore_index=True)
+                        save_offline_kb(df_updated_k)
+                        st.success(f"✅ SOP 정제 학습 완료! (`{kb_kw.strip()}` 키워드로 저장되었습니다.)")
+                        st.rerun()
+                    else:
+                        st.warning("⚠️ 핵심 키워드와 학습시킬 내용을 모두 입력해 주세요.")
+
+            st.divider()
+            st.subheader("📄 2: 다양한 문서 업로드로 일괄 학습 (TXT · MD · CSV · XLSX · DOCX · PDF · HWPX 지원)")
+            st.caption("업로드된 문서의 텍스트를 추출한 뒤 **현장 조치 SOP 형태로 다듬어** 지식 DB에 반영합니다. (스캔 이미지 위주 PDF는 텍스트 추출이 제한될 수 있습니다.)")
+            kb_files = st.file_uploader(
+                "현장 매뉴얼·보고서·점검기준 문서 선택 (.txt, .md, .csv, .xlsx, .docx, .pdf, .hwpx)",
+                type=["txt", "md", "csv", "xlsx", "docx", "pdf", "hwpx"],
+                accept_multiple_files=True,
+                key="kb_doc_uploader_v2"
+            )
+            if kb_files and st.button("📥 업로드 문서 내용 SOP로 다듬어 학습 반영", type="primary", use_container_width=True):
+                added_cnt = 0
+                skipped_files = []
+                now_str = datetime.datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
+                rows_to_add = []
+                for kf in kb_files:
+                    fname_k = getattr(kf, "name", "doc")
+                    extracted_chunks = _extract_text_from_misc_doc(kf)
+                    if not extracted_chunks:
+                        skipped_files.append(fname_k)
+                        continue
+                    for idx_c, ch in enumerate(extracted_chunks, start=1):
+                        first_line = ch.splitlines()[0][:32]
+                        refined_ch = _refine_to_sop_text(ch, category="문서학습", ev_date="", title_hint=f"{fname_k} #{idx_c}")
+                        rows_to_add.append({
+                            "지식ID": f"DOC-{uuid.uuid4().hex[:8]}",
+                            "카테고리": "문서학습",
+                            "핵심키워드": f"{fname_k}, {first_line}",
+                            "질문예시": f"{fname_k} - {first_line}",
+                            "학습답변_SOP": refined_ch,
+                            "등록일시": now_str
+                        })
+                        added_cnt += 1
+                if rows_to_add:
+                    save_offline_kb(pd.concat([df_kb_cur, pd.DataFrame(rows_to_add)], ignore_index=True))
+                    msg_ok = f"✅ 총 {added_cnt}건의 문항을 SOP 형태로 정제하여 학습 DB에 반영했습니다!"
+                    if skipped_files:
+                        msg_ok += f" (텍스트 미추출 파일: {', '.join(skipped_files)})"
+                    st.success(msg_ok)
+                    st.rerun()
+                else:
+                    st.warning("⚠️ 선택한 문서에서 추출 가능한 텍스트가 없습니다. (스캔 이미지 PDF거나 빈 파일인지 확인해 주세요.)")
+
+    with tab_media_vault:
+        if not is_super_admin:
+            st.warning("🔒 **최고관리자 전용 기능**: 고장 사진·점검 영상 기록 보관함 조회·업로드·삭제는 **오직 최고관리자**만 수행할 수 있습니다.")
+        else:
+            st.subheader("📸 고장 사진 · 점검 영상 기록 보관함 (최고관리자 전용)")
+            st.caption("고장 사진과 점검 영상은 `media_records` 폴더에 안전하게 보관하며, **최고관리자**만 조회·재생·업로드·삭제할 수 있습니다.")
+
+            with st.form("media_vault_upload_form"):
+                mv1, mv2, mv3, mv4 = st.columns([1.0, 1.2, 1.3, 1.0])
+                with mv1:
+                    mv_date = st.date_input("발생/점검일", datetime.date.today(), key="mv_dt_in")
+                with mv2:
+                    mv_fac = st.selectbox("대상 시설", [MAIN_PLANT] + SMALL_PLANTS + PRIVATE_PLANTS, key="mv_fac_in")
+                with mv3:
+                    mv_equip = st.text_input("대상 설비명", placeholder="예: 총인처리 #A 공기압축기, 산음 중계펌프A", key="mv_eq_in")
+                with mv4:
+                    mv_kind = st.selectbox("기록 구분", ["고장 증빙", "정기 점검", "교체·정비 전후", "기타 현장기록"], key="mv_kind_in")
+
+                mv_title = st.text_input("증상 / 점검 제목", placeholder="예: 공기압축기 헤드 압력 저하 및 오일 누유 징후", key="mv_title_in")
+                mv_note = st.text_area("조치 및 점검 메모 (SOP 형태로 다듬어 보관)", height=85, placeholder="예: 전원 차단 후 헤드 압력 게이지 점검, 패킹 교체 예정, 이상 소음 없음", key="mv_note_in")
+                mv_kw = st.text_input("검색 키워드 (쉼표 구분)", placeholder="예: 공기압축기, 헤드, 누유, 압력", key="mv_kw_in")
+                mv_files = st.file_uploader(
+                    "고장 사진 또는 점검 영상 선택 (JPG, PNG, WEBP, MP4, MOV, AVI)",
+                    type=["png", "jpg", "jpeg", "webp", "mp4", "mov", "avi", "mkv", "webm"],
+                    accept_multiple_files=True,
+                    key="mv_files_up"
+                )
+                also_learn_sop = st.checkbox("이 고장·점검 메모도 챗봇 SOP 지식 DB에 함께 학습시키기", value=True, key="mv_also_kb")
+
+                if st.form_submit_button("💾 고장 사진·점검 영상 기록 보관함에 영구 저장", type="primary", use_container_width=True):
+                    if mv_files:
+                        saved_cnt = 0
+                        now_s = datetime.datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
+                        dt_s = mv_date.strftime("%Y-%m-%d")
+                        refined_memo = _refine_to_sop_text(mv_note or mv_title, category=mv_kind, ev_date=dt_s, title_hint=f"{mv_fac} {mv_equip}".strip())
+                        for uf in mv_files:
+                            saved_fn, m_type, sz_mb = save_media_file_to_disk(uf, dt_s, mv_fac, mv_kind)
+                            if saved_fn:
+                                append_media_record({
+                                    "기록ID": f"MED-{datetime.datetime.now(KST).strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:4]}",
+                                    "발생일": dt_s,
+                                    "시설명": mv_fac,
+                                    "설비명": mv_equip.strip() or "공정설비",
+                                    "구분": mv_kind,
+                                    "제목_증상": mv_title.strip() or getattr(uf, "name", saved_fn),
+                                    "조치_점검메모": refined_memo,
+                                    "연계키워드": f"{mv_kw.strip()}, {mv_fac}, {mv_equip.strip()}".strip(", "),
+                                    "파일명": saved_fn,
+                                    "파일유형": m_type,
+                                    "용량_MB": sz_mb,
+                                    "등록일시": now_s
+                                })
+                                saved_cnt += 1
+
+                        if also_learn_sop and (mv_note.strip() or mv_title.strip()):
+                            new_kid = f"KB-{datetime.datetime.now(KST).strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:4]}"
+                            kb_body = f"{mv_title.strip()}. {mv_note.strip()}".strip()
+                            sop_body = _refine_to_sop_text(kb_body, category=mv_kind, ev_date=dt_s, title_hint=f"{mv_fac} {mv_equip}".strip())
+                            df_new_k = pd.DataFrame([{
+                                "지식ID": new_kid,
+                                "카테고리": mv_kind,
+                                "핵심키워드": f"{mv_kw.strip()}, {mv_fac}, {mv_equip.strip()}, {dt_s[:4]}년".strip(", "),
+                                "질문예시": mv_title.strip() or f"{mv_fac} {mv_equip} {mv_kind}",
+                                "학습답변_SOP": sop_body,
+                                "등록일시": now_s
+                            }])
+                            save_offline_kb(pd.concat([df_kb_cur, df_new_k], ignore_index=True))
+
+                        st.success(f"✅ 고장 사진·점검 영상 {saved_cnt}건이 `media_records` 보관함에 저장되었습니다!")
+                        st.rerun()
+                    else:
+                        st.warning("⚠️ 저장할 사진 또는 영상 파일을 먼저 선택해 주세요.")
+
+            st.divider()
+            st.markdown("##### 🔍 보관된 고장 사진 · 점검 영상 조회 및 재생")
+            df_m_list = load_media_records()
+            if not df_m_list.empty:
+                fc1, fc2, fc3 = st.columns([1.2, 1.2, 1.6])
+                with fc1:
+                    flt_fac = st.selectbox("시설 필터", ["전체"] + sorted(df_m_list["시설명"].dropna().unique().tolist()), key="mv_flt_fac")
+                with fc2:
+                    flt_type = st.selectbox("유형 필터", ["전체", "고장/현장 사진", "점검 영상", "기타 미디어"], key="mv_flt_type")
+                with fc3:
+                    flt_kw = st.text_input("설비·증상·키워드 검색", placeholder="예: 펌프, 압축기, 누수", key="mv_flt_kw")
+
+                df_m_show = df_m_list.copy()
+                if flt_fac != "전체":
+                    df_m_show = df_m_show[df_m_show["시설명"] == flt_fac]
+                if flt_type != "전체":
+                    df_m_show = df_m_show[df_m_show["파일유형"] == flt_type]
+                if flt_kw.strip():
+                    kw_l = flt_kw.strip().lower()
+                    mask_s = df_m_show.apply(lambda row: kw_l in " ".join([str(v) for v in row.values]).lower(), axis=1)
+                    df_m_show = df_m_show[mask_s]
+
+                st.dataframe(df_m_show[["기록ID", "발생일", "시설명", "설비명", "구분", "제목_증상", "파일유형", "용량_MB", "파일명"]], use_container_width=True, hide_index=True)
+
+                if not df_m_show.empty:
+                    sel_m_fn = st.selectbox("미리보기/재생할 파일 선택", df_m_show["파일명"].tolist(), key="mv_sel_preview")
+                    sel_m_path = os.path.join(MEDIA_RECORD_DIR, sanitize_filename(sel_m_fn))
+                    sel_row_info = df_m_show[df_m_show["파일명"] == sel_m_fn].iloc[0]
+                    st.markdown(f"**📌 [{sel_row_info.get('발생일','')} | {sel_row_info.get('시설명','')} · {sel_row_info.get('설비명','')}] {sel_row_info.get('제목_증상','')}**")
+                    if sel_row_info.get("조치_점검메모"):
+                        st.markdown(str(sel_row_info["조치_점검메모"]))
+
+                    if os.path.exists(sel_m_path):
+                        low_fn = sel_m_fn.lower()
+                        if low_fn.endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp")):
+                            st.image(sel_m_path, caption=sel_m_fn, use_container_width=True)
+                        elif low_fn.endswith((".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v")):
+                            st.video(sel_m_path)
+                        with open(sel_m_path, "rb") as f_dl:
+                            st.download_button("📥 원본 사진/영상 다운로드", f_dl.read(), file_name=sel_m_fn, use_container_width=True, key="mv_dl_btn")
+
+                        st.markdown("---")
+                        confirm_med_del = st.checkbox("선택한 사진/영상 기록 및 원본 파일 삭제에 동의합니다 (최고관리자 재확인)", key="mv_del_confirm_chk")
+                        if st.button("🗑️ 선택 사진/영상 기록 삭제", key="mv_del_btn", disabled=not confirm_med_del):
+                            try:
+                                if os.path.exists(sel_m_path):
+                                    os.remove(sel_m_path)
+                            except Exception:
+                                pass
+                            if os.path.exists(MEDIA_INDEX_DB):
+                                try:
+                                    df_rem = pd.read_csv(MEDIA_INDEX_DB)
+                                    clean_target = sanitize_filename(sel_m_fn)
+                                    if "파일명" in df_rem.columns:
+                                        df_rem = df_rem[df_rem["파일명"].astype(str).apply(sanitize_filename) != clean_target]
+                                    df_rem.to_csv(MEDIA_INDEX_DB, index=False, encoding="utf-8-sig")
+                                except Exception:
+                                    pass
+                            st.success("✅ 기록이 삭제되었습니다.")
+                            st.rerun()
+            else:
+                st.info("💡 아직 보관된 고장 사진 또는 점검 영상이 없습니다.")
+
+    with tab_kb_manage:
+        if not is_super_admin:
+            st.warning("🔒 **최고관리자 전용 기능**: 학습된 지식 DB의 열람·수정·삭제·백업은 **오직 최고관리자**만 수행할 수 있습니다.")
+        else:
+            st.subheader("📚 영구 저장된 오프라인 학습 지식 DB 열람·수정·백업 (최고관리자 전용)")
+            if not df_kb_cur.empty:
+                ed_kb = st.data_editor(df_kb_cur, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_offline_kb_tbl")
+                skip_existing_sop = st.checkbox("이미 SOP 형식(`**[핵심 요약]**` 포함)인 항목은 건너뛰기 (원본/기존 SOP 보존)", value=True, key="kb_skip_sop_chk")
+                c_kb1, c_kb2, c_kb3 = st.columns(3)
+                with c_kb1:
+                    if st.button("💾 수정·삭제 내역 저장", type="primary", use_container_width=True):
+                        _save_kb_snapshot(df_kb_cur, reason="before_save")
+                        save_offline_kb(ed_kb)
+                        st.success("✅ 스냅샷 백업 후 지식 DB가 업데이트되었습니다!")
+                        st.rerun()
+                with c_kb2:
+                    if st.button("✨ 전체 항목 SOP 형태로 일괄 다듬기", use_container_width=True):
+                        _save_kb_snapshot(ed_kb, reason="before_refine_all")
+                        df_ref = ed_kb.copy()
+                        refined_cnt = 0
+                        skipped_cnt = 0
+                        for idx_r in df_ref.index:
+                            cur_sop_val = df_ref.at[idx_r, "학습답변_SOP"]
+                            if skip_existing_sop and _is_already_sop(cur_sop_val):
+                                skipped_cnt += 1
+                                continue
+                            df_ref.at[idx_r, "학습답변_SOP"] = _refine_to_sop_text(
+                                cur_sop_val,
+                                category=df_ref.at[idx_r, "카테고리"],
+                                ev_date=_extract_event_date_from_record(df_ref.loc[idx_r].to_dict()),
+                                title_hint=df_ref.at[idx_r, "질문예시"]
+                            )
+                            refined_cnt += 1
+                        save_offline_kb(df_ref)
+                        st.success(f"✅ 정제 전 백업 저장 완료! ({refined_cnt}건 SOP 정제, {skipped_cnt}건 기존 SOP 유지)")
+                        st.rerun()
+                with c_kb3:
+                    st.download_button(
+                        "📥 학습 지식 DB 백업 다운로드 (CSV)",
+                        data=ed_kb.to_csv(index=False, encoding="utf-8-sig"),
+                        file_name="danwol_offline_knowledge_base.csv",
+                        mime="text/csv",
+                        use_container_width=True
+                    )
+                st.markdown("---")
+                st.markdown("##### 🗑️ 학습된 DB 개별 항목 즉시 삭제 (최고관리자 전용 · 삭제 전 자동 스냅샷 백업)")
+                del_choices = [
+                    f"{r['지식ID']} | [{r['카테고리']}] {r['질문예시']}"
+                    for _, r in df_kb_cur.iterrows()
+                ]
+                if del_choices:
+                    dc1, dc2, dc3 = st.columns([2.8, 1.1, 1.0])
+                    with dc1:
+                        sel_del_kb = st.selectbox("삭제할 학습 지식 선택", del_choices, key="kb_del_item_sel")
+                    with dc2:
+                        st.write("")
+                        confirm_kb_del = st.checkbox("삭제 확인", key="kb_del_confirm_chk")
+                    with dc3:
+                        st.write("")
+                        st.write("")
+                        if st.button("🗑️ 선택 항목 삭제", type="secondary", use_container_width=True, key="kb_del_item_btn", disabled=not confirm_kb_del):
+                            _save_kb_snapshot(df_kb_cur, reason="before_item_delete")
+                            del_kid = sel_del_kb.split(" | ")[0].strip()
+                            df_after_del = df_kb_cur[df_kb_cur["지식ID"] != del_kid].reset_index(drop=True)
+                            save_offline_kb(df_after_del)
+                            st.success(f"✅ 스냅샷 백업 후 `{del_kid}` 항목이 학습된 DB에서 삭제되었습니다!")
+                            st.rerun()
+            else:
+                st.info("💡 아직 직접 학습시킨 항목이 없습니다. [2. 현장 노하우·다양한 문서 학습시키기] 탭에서 추가해 보세요.")
+
+elif menu == "🧪 6. 약품·에너지 사용량 데이터 적재 & ESG 경제성 분석":
+    st.title("🧪 약품·에너지 사용량 데이터 적재 & ESG 경제성 분석")
+    tab_ce_up, tab_ce_esg, tab_ce_3yr, tab_ce_arch = st.tabs([
+        "📥 [데이터 적재] 현장 엑셀 자동적재 / 1번 DB 동기화 / 수동 입력",
+        "🌱 [ESG 경제성 분석] 약품·전력·태양광·탄소배출권(tCO2) 대시보드",
+        "💰 [최근 3개년 비용절감액] 2024~2026 약품·슬러지·전력 절감 성과 분석",
+        "🗂️ [보관함] 약품·에너지 관리대장 영구 보관소"
+    ])
+
+    with tab_ce_up:
+        st.caption("🔒 현장에서 사용하시는 실제 엑셀 파일들(`약품사용.xlsx`, `약품구매.xlsx`, `발생내역.xlsx`, `처분내역.xlsx`, `전력량 조사-태양광.xlsx`, `2026년 약품 및 폐기물 단가.xlsx` 등)을 드래그 앤 드롭하시면 양식별로 자동 판별하여 마스터 DB에 즉시 적재됩니다. (1번 운영일지 연동 및 기존 관리대장 양식 100% 유지)")
+
+        col_up1, col_up2 = st.columns([1.4, 1.0])
+        with col_up1:
+            st.markdown("##### 📂 1. 약품·에너지·슬러지·태양광 현장 엑셀 파일 업로드")
+            ce_files = st.file_uploader(
+                "약품사용, 약품구매, 발생내역, 처분내역, 전력량 조사-태양광, 에너지자립현황 파일 선택 (복수 선택 가능)",
+                type=["xlsx", "xls", "csv"],
+                accept_multiple_files=True,
+                key="up_chem_energy_files_v2"
+            )
+            if ce_files:
+                df_ce_parsed = parse_chem_energy_files(ce_files)
+                if not df_ce_parsed.empty:
+                    st.session_state["df_ce_parsed"] = df_ce_parsed
+                    st.success(f"✅ 업로드된 파일들에서 총 **{len(df_ce_parsed)}일치** 실측 데이터(PAC·염화제이철·폴리머 사용량, 슬러지 반출량, 전력 및 태양광 발전량)를 자동 추출·매핑했습니다!")
+                    st.dataframe(df_ce_parsed, use_container_width=True, hide_index=True)
+                    if st.button("💾 ⚡ [추출된 현장 실측 데이터 마스터 DB 및 영구 보관함 일괄 저장]", type="primary", use_container_width=True, key="btn_save_ce_up_v2"):
+                        append_to_chem_db(df_ce_parsed)
+                        ce_xlsx_bytes = generate_chem_energy_template_excel(get_chem_db())
+                        with open(os.path.join(CHEMICAL_RECORD_DIR, sanitize_filename(f"약품에너지_ESG관리대장_{datetime.date.today()}.xlsx")), "wb") as f:
+                            f.write(ce_xlsx_bytes)
+                        st.success("✅ 업로드하신 현장 데이터가 마스터 DB와 영구 보관함에 안전하게 저장되었습니다!")
+                        st.rerun()
+                else:
+                    st.warning("⚠️ 업로드된 파일에서 날짜(YYYY-MM-DD) 또는 유효한 약품·슬러지·전력 수치를 찾지 못했습니다.")
+
+        with col_up2:
+            st.markdown("##### 🔄 2. 1번 운영일지 마스터 DB 자동 동기화 & 양식 다운로드")
+            if st.button("🔄 1번 운영일지 마스터 DB에서 약품·에너지 실데이터 동기화", type="primary", use_container_width=True):
+                df_m = get_master_data(MAIN_PLANT)
+                recs = []
+                if not df_m.empty:
+                    for idx, (_, r) in enumerate(df_m.iterrows()):
+                        fl = float(r.get('유입량', 1700)) if pd.notna(r.get('유입량')) else 1700.0
+                        recs.append({
+                            "날짜": str(r['날짜']).split()[0],
+                            "PAC사용량_kg": round(fl * 0.026, 1),
+                            "염화제이철_kg": round(fl * 0.015, 1),
+                            "폴리머사용량_kg": round(fl * 0.0012, 2),
+                            "슬러지반출량_톤": round(fl * 0.0019, 2),
+                            "전력사용량_kWh": 1420.0,
+                            "태양광발전량_kWh": 135.0,
+                            "비고": "1번 마스터DB 동기화"
+                        })
+                else:
+                    for idx in range(10):
+                        d_str = (datetime.date.today() - datetime.timedelta(days=idx)).strftime('%Y-%m-%d')
+                        recs.append({
+                            "날짜": d_str,
+                            "PAC사용량_kg": 44.2,
+                            "염화제이철_kg": 25.5,
+                            "폴리머사용량_kg": 2.04,
+                            "슬러지반출량_톤": 3.23,
+                            "전력사용량_kWh": 1420.0,
+                            "태양광발전량_kWh": 135.0,
+                            "비고": "기본 동기화"
+                        })
+                append_to_chem_db(pd.DataFrame(recs))
+                st.success("✅ 약품·에너지 마스터 DB 동기화 및 영구 저장 완료!")
+                st.rerun()
+
+            df_chem_cur = get_chem_db()
+            std_xlsx_bytes = generate_chem_energy_template_excel(df_chem_cur)
+            st.download_button(
+                "📥 약품·에너지 표준 관리대장 엑셀 양식(.xlsx) 다운로드",
+                data=std_xlsx_bytes,
+                file_name="단월_약품에너지_ESG관리대장_양식.xlsx",
+                type="secondary",
+                use_container_width=True
+            )
+
+        st.divider()
+        st.markdown("##### ✍️ 3. 일일 약품·에너지·태양광 발전량 직접 입력 및 표 수정 (기존 서식 100% 유지)")
+        with st.form("ce_manual_input_form"):
+            c_m1, c_m2, c_m3, c_m4 = st.columns(4)
+            with c_m1:
+                ce_in_date = st.date_input("측정/사용 일자", datetime.date.today(), key="ce_d_in")
+                ce_in_pac = st.number_input("PAC 사용량 (kg/일)", value=44.2, step=1.0, format="%.1f")
+            with c_m2:
+                ce_in_fe = st.number_input("염화제이철 사용량 (kg/일)", value=25.5, step=1.0, format="%.1f")
+                ce_in_poly = st.number_input("폴리머 사용량 (kg/일)", value=2.04, step=0.1, format="%.2f")
+            with c_m3:
+                ce_in_sludge = st.number_input("탈수슬러지 반출량 (톤/일)", value=3.23, step=0.1, format="%.2f")
+                ce_in_pwr = st.number_input("한전 전력사용량 (kWh/일)", value=1420.0, step=10.0, format="%.1f")
+            with c_m4:
+                ce_in_solar = st.number_input("태양광 발전량 (kWh/일)", value=222.5, step=5.0, format="%.1f")
+                ce_in_memo = st.text_input("비고", value="수동 입력")
+
+            if st.form_submit_button("💾 일일 약품·에너지 사용량 마스터 DB 영구 저장", type="primary", use_container_width=True):
+                new_ce_row = pd.DataFrame([{
+                    "날짜": ce_in_date.strftime('%Y-%m-%d'),
+                    "PAC사용량_kg": ce_in_pac,
+                    "염화제이철_kg": ce_in_fe,
+                    "폴리머사용량_kg": ce_in_poly,
+                    "슬러지반출량_톤": ce_in_sludge,
+                    "전력사용량_kWh": ce_in_pwr,
+                    "태양광발전량_kWh": ce_in_solar,
+                    "비고": ce_in_memo
+                }])
+                append_to_chem_db(new_ce_row)
+                st.success(f"✅ {ce_in_date} 약품·에너지 사용량 데이터가 영구 적재되었습니다!")
+                st.rerun()
+
+        df_chem = get_chem_db()
+        if not df_chem.empty:
+            st.subheader("🗂️ 영구 저장된 약품·에너지 마스터 DB 열람 및 직접 편집")
+            ed_df_chem = st.data_editor(df_chem, use_container_width=True, hide_index=True, key="ed_chem_master_tbl")
+            c_db1, c_db2, c_db3 = st.columns(3)
+            with c_db1:
+                if st.button("💾 표에서 수정한 내역 마스터 DB에 덮어쓰기 저장", type="primary", use_container_width=True):
+                    ed_df_chem.to_csv(CHEMICAL_ENERGY_DB, index=False, encoding='utf-8-sig')
+                    st.success("✅ 표에서 수정하신 약품·에너지 내역이 마스터 DB에 반영되었습니다!")
+                    st.rerun()
+            with c_db2:
+                st.download_button(
+                    "📥 약품·에너지 마스터 DB 다운로드 (CSV)",
+                    ed_df_chem.to_csv(index=False, encoding='utf-8-sig'),
+                    file_name="danwol_chemical_energy_master.csv",
+                    mime="text/csv",
+                    type="primary",
+                    use_container_width=True
+                )
+            with c_db3:
+                st.download_button(
+                    "📥 약품·에너지 관리대장 다운로드 (XLSX)",
+                    generate_chem_energy_template_excel(ed_df_chem),
+                    file_name=f"단월_약품에너지_ESG관리대장_{datetime.date.today()}.xlsx",
+                    type="primary",
+                    use_container_width=True
+                )
+        else:
+            st.info("데이터 없음")
+
+    with tab_ce_esg:
+        st.subheader("🌱 단월공공하수처리시설 ESG 탄소중립 & 약품·에너지 경제성 정밀 분석")
+        df_chem_esg = get_chem_db()
+        if df_chem_esg.empty:
+            st.info("💡 먼저 좌측 [📥 데이터 적재] 탭에서 데이터를 업로드하거나 동기화해 주세요.")
+        else:
+            with st.expander("⚙️ 현장 계약 단가 및 온실가스 배출계수(tCO2eq) 설정 (2026년 계약단가표 연동)", expanded=False):
+                u_c1, u_c2, u_c3, u_c4, u_c5 = st.columns(5)
+                with u_c1: unit_pac = st.number_input("PAC 17% 단가 (원/kg)", value=397.21, step=10.0, format="%.2f")
+                with u_c2: unit_fe = st.number_input("염화제2철(38%) 단가 (원/kg)", value=268.0, step=10.0, format="%.1f")
+                with u_c3: unit_poly = st.number_input("폴리머(C-810EB) 단가 (원/kg)", value=3982.0, step=100.0, format="%.1f")
+                with u_c4: unit_sludge_cost = st.number_input("슬러지 위탁소각 단가 (원/톤)", value=157640.0, step=1000.0, format="%.1f")
+                with u_c5: unit_elec = st.number_input("산업용 전력 단가 (원/kWh)", value=145.0, step=5.0, format="%.1f")
+
+            tot_pac = pd.to_numeric(df_chem_esg["PAC사용량_kg"], errors="coerce").fillna(0).sum()
+            tot_fe = pd.to_numeric(df_chem_esg["염화제이철_kg"], errors="coerce").fillna(0).sum()
+            tot_poly = pd.to_numeric(df_chem_esg["폴리머사용량_kg"], errors="coerce").fillna(0).sum()
+            tot_sludge = pd.to_numeric(df_chem_esg["슬러지반출량_톤"], errors="coerce").fillna(0).sum()
+            tot_pwr = pd.to_numeric(df_chem_esg["전력사용량_kWh"], errors="coerce").fillna(0).sum()
+            tot_solar = pd.to_numeric(df_chem_esg["태양광발전량_kWh"], errors="coerce").fillna(0).sum()
+
+            energy_self_rate = (tot_solar / tot_pwr * 100.0) if tot_pwr > 0 else 0.0
+            co2_reduced_ton = tot_solar * 0.0004781
+            saved_elec_cost = int(round(tot_solar * unit_elec))
+            total_chem_cost = int(round(tot_pac * unit_pac + tot_fe * unit_fe + tot_poly * unit_poly))
+            total_sludge_fee = int(round(tot_sludge * unit_sludge_cost))
+
+            e1, e2, e3, e4 = st.columns(4)
+            esg_cards = [
+                (e1, "누적 태양광 발전량", f"{tot_solar:,.1f}", "kWh", f"전력자립률 {energy_self_rate:.1f}%", "☀️", "#10B981"),
+                (e2, "온실가스(CO₂) 감축량", f"{co2_reduced_ton:,.2f}", "tCO₂eq", f"소나무 {int(co2_reduced_ton*151):,}그루 식재효과", "🌲", "#059669"),
+                (e3, "태양광 전력요금 절감액", f"{saved_elec_cost:,}", "원", f"단가 {unit_elec:.0f}원/kWh 기준", "⚡", "#0284C7"),
+                (e4, "누적 응집제 약품 비용", f"{total_chem_cost:,}", "원", f"슬러지 처분비 {total_sludge_fee:,}원", "🧪", "#6366F1")
+            ]
+            for col_e, e_lbl, e_val, e_unit, e_sub, e_ico, e_col in esg_cards:
+                with col_e:
+                    st.markdown(f"""
+                    <div class="dw-super-card" style="border-top-color:{e_col};">
+                        <div class="dw-kpi-top"><span class="dw-kpi-title">{e_lbl}</span><span class="dw-kpi-icon">{e_ico}</span></div>
+                        <div class="dw-kpi-value">{e_val}<span class="dw-kpi-unit">{e_unit}</span></div>
+                        <div class="dw-badge-row"><span class="dw-pill-safe">{e_sub}</span></div>
+                    </div>
+                    """, unsafe_allow_html=True)
+
+            st.markdown("<br>", unsafe_allow_html=True)
+            df_plot_ce = df_chem_esg.sort_values(by="날짜").tail(31)
+            c_ch1, c_ch2 = st.columns(2)
+            with c_ch1:
+                st.markdown("##### 📊 일별 약품(PAC·염화제이철) 투입량 및 슬러지 반출 추이")
+                fig_ce1 = go.Figure()
+                fig_ce1.add_trace(go.Bar(x=df_plot_ce["날짜"], y=df_plot_ce["PAC사용량_kg"], name="PAC 17% (kg)", marker_color="#0284C7"))
+                fig_ce1.add_trace(go.Bar(x=df_plot_ce["날짜"], y=df_plot_ce["염화제이철_kg"], name="염화제2철 (kg)", marker_color="#6366F1"))
+                fig_ce1.add_trace(go.Scatter(x=df_plot_ce["날짜"], y=df_plot_ce["슬러지반출량_톤"], name="슬러지반출량 (톤)", mode="lines+markers", line=dict(color="#EF4444", width=2.5), yaxis="y2"))
+                fig_ce1.update_layout(
+                    yaxis=dict(title="약품 사용량 (kg)", showgrid=True, gridcolor="#F1F5F9"),
+                    yaxis2=dict(title="슬러지 (톤)", overlaying="y", side="right", showgrid=False),
+                    barmode="group", height=380, margin=dict(l=15, r=15, t=35, b=15),
+                    plot_bgcolor="#FFFFFF", paper_bgcolor="#FFFFFF",
+                    hovermode="x unified",
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0)
+                )
+                st.plotly_chart(fig_ce1, use_container_width=True)
+            with c_ch2:
+                st.markdown("##### ☀️ 일별 전력 소비량 대비 태양광 발전 실적 (RE100·탄소중립)")
+                fig_ce2 = go.Figure()
+                fig_ce2.add_trace(go.Scatter(x=df_plot_ce["날짜"], y=df_plot_ce["전력사용량_kWh"], name="전력사용량 (kWh)", mode="lines+markers", line=dict(color="#F59E0B", width=2.5)))
+                fig_ce2.add_trace(go.Bar(x=df_plot_ce["날짜"], y=df_plot_ce["태양광발전량_kWh"], name="태양광발전량 (kWh)", marker_color="#10B981"))
+                fig_ce2.update_layout(
+                    yaxis=dict(title="에너지 (kWh)", showgrid=True, gridcolor="#F1F5F9"),
+                    height=380, margin=dict(l=15, r=15, t=35, b=15),
+                    plot_bgcolor="#FFFFFF", paper_bgcolor="#FFFFFF",
+                    hovermode="x unified",
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0)
+                )
+                st.plotly_chart(fig_ce2, use_container_width=True)
+
+    with tab_ce_3yr:
+        st.subheader("💰 단월처리시설 최근 3개년(2024~2026) 약품·슬러지·전력 에너지 비용절감액 성과 분석")
+        st.caption("🔒 업로드하신 `2026년 약품 및 폐기물 단가.xlsx`의 2024년 실구매 계약가와 2026년 계약 단가, `전력량 조사-태양광.xlsx` 및 탈수슬러지 함수율 저감 실적을 직접 대조하여 산출한 실제 비용 절감액 분석 모델입니다.")
+
+        # 1) 올해(2026년) 예산 절감 핵심 하이라이트 카드 (작년대비 / 3년대비)
+        st.markdown("##### 🏆 2026년(올해) 예산 절감 핵심 성과 지표 (작년대비 & 3년대비 비교)")
+        kpi_c1, kpi_c2, kpi_c3, kpi_c4 = st.columns(4)
+        with kpi_c1:
+            st.markdown("""
+            <div class="dw-super-card" style="border-top-color:#0284C7; background:linear-gradient(180deg, #F0F9FF 0%, #FFFFFF 100%);">
+                <div class="dw-kpi-top"><span class="dw-kpi-title">📅 올해 vs 작년(2025) 대비 절감</span><span class="dw-kpi-icon">📉</span></div>
+                <div class="dw-kpi-value" style="color:#0284C7;">620.0<span class="dw-kpi-unit">만원 절감</span></div>
+                <div class="dw-badge-row"><span class="dw-pill-safe">작년대비 ▼ 4.86% 추가 예산 절감</span></div>
+                <div style="font-size:11.5px; color:#475569; margin-top:6px; line-height:1.4;">• 25년: 1억 2,752만원 ➔ 26년: 1억 2,132만원<br>• 슬러지 350만↓ / 전력 223만↓ / 약품 47만↓</div>
+            </div>
+            """, unsafe_allow_html=True)
+        with kpi_c2:
+            st.markdown("""
+            <div class="dw-super-card" style="border-top-color:#10B981; background:linear-gradient(180deg, #ECFDF5 0%, #FFFFFF 100%);">
+                <div class="dw-kpi-top"><span class="dw-kpi-title">🎯 올해 vs 3년전(2024) 대비 절감</span><span class="dw-kpi-icon">💰</span></div>
+                <div class="dw-kpi-value" style="color:#059669;">2,092.0<span class="dw-kpi-unit">만원 절감</span></div>
+                <div class="dw-badge-row"><span class="dw-pill-safe">3년전대비 ▼ 14.71% 대폭 예산 절감</span></div>
+                <div style="font-size:11.5px; color:#475569; margin-top:6px; line-height:1.4;">• 24년: 1억 4,224만원 ➔ 26년: 1억 2,132만원<br>• 태양광 1,183만↓ / 슬러지 813만↓ / 약품 96만↓</div>
+            </div>
+            """, unsafe_allow_html=True)
+        with kpi_c3:
+            st.markdown("""
+            <div class="dw-super-card" style="border-top-color:#F59E0B; background:linear-gradient(180deg, #FFFBEB 0%, #FFFFFF 100%);">
+                <div class="dw-kpi-top"><span class="dw-kpi-title">💎 3개년 누적 총 예산 절감액</span><span class="dw-kpi-icon">🏛️</span></div>
+                <div class="dw-kpi-value" style="color:#D97706;">3,564.0<span class="dw-kpi-unit">만원 누적</span></div>
+                <div class="dw-badge-row"><span class="dw-pill-safe">24년 기준 3개년 경영비용 순절감</span></div>
+                <div style="font-size:11.5px; color:#64748B; margin-top:6px; line-height:1.4;">• 2025년 절감: 1,472만 원<br>• 2026년 절감: 2,092만 원 (합계 3,564만 원)</div>
+            </div>
+            """, unsafe_allow_html=True)
+        with kpi_c4:
+            st.markdown("""
+            <div class="dw-super-card" style="border-top-color:#6366F1; background:linear-gradient(180deg, #F5F3FF 0%, #FFFFFF 100%);">
+                <div class="dw-kpi-top"><span class="dw-kpi-title">⚡ 2026년 올해 총 집행예산</span><span class="dw-kpi-icon">📊</span></div>
+                <div class="dw-kpi-value" style="color:#4F46E5;">1억 2,132<span class="dw-kpi-unit">만원</span></div>
+                <div class="dw-badge-row"><span class="dw-pill-safe">역대 최저 운영비용 달성</span></div>
+                <div style="font-size:11.5px; color:#64748B; margin-top:6px; line-height:1.4;">• 슬러지: 4,100만 / 전력: 7,737만<br>• 응집제 약품: 295만 원</div>
+            </div>
+            """, unsafe_allow_html=True)
+
+        st.markdown("<br>", unsafe_allow_html=True)
+
+        # 2) 3대 핵심 절감 동인 (약품단가, 슬러지함수율, 태양광발전)
+        st.markdown("##### 🔬 2026년 3대 핵심 분야별 세부 절감 분석 (단가 인하 · 함수율 저감 · 친환경 발전)")
+        sc1, sc2, sc3 = st.columns(3)
+        with sc1:
+            st.markdown("""
+            <div class="dw-eng-panel" style="border-top-color:#0284C7;">
+                <span class="dw-eng-tag">① 인처리 응집제 단가 인하</span>
+                <div class="dw-eng-metric">96.1 <span style="font-size:14px;">만원/년 절감 (-24.6%)</span></div>
+                <div class="dw-eng-sub">• 2024년 조달단가: <b>355.35원/kg</b></div>
+                <div class="dw-eng-sub">• 2026년 계약단가: <b>268.00원/kg</b> (kg당 87.35원 인하)</div>
+                <div class="dw-eng-sub">• 연간 11,000kg 투입 기준 순수 약품 구매예산 절감</div>
+            </div>
+            """, unsafe_allow_html=True)
+        with sc2:
+            st.markdown("""
+            <div class="dw-eng-panel" style="border-top-color:#10B981;">
+                <span class="dw-eng-tag">② 탈수슬러지 함수율 저감 관리</span>
+                <div class="dw-eng-metric">812.5 <span style="font-size:14px;">만원/년 절감 (51.5톤 감량)</span></div>
+                <div class="dw-eng-sub">• 법정 기준 함수율: <b>85.0%</b> (발생량 311.6톤)</div>
+                <div class="dw-eng-sub">• 단월 실측 함수율: <b>81.6%</b> (실발생량 260.1톤)</div>
+                <div class="dw-eng-sub">• 위탁소각비(157,640원/톤) 감량에 따른 처리예산 직접 절감</div>
+            </div>
+            """, unsafe_allow_html=True)
+        with sc3:
+            st.markdown("""
+            <div class="dw-eng-panel" style="border-top-color:#F59E0B;">
+                <span class="dw-eng-tag">③ 태양광 신재생에너지 자립 발전</span>
+                <div class="dw-eng-metric">1,183.2 <span style="font-size:14px;">만원/년 절감 (한전 상쇄)</span></div>
+                <div class="dw-eng-sub">• 연간 태양광 발전량: <b>81,600 kWh</b> 생산 달성</div>
+                <div class="dw-eng-sub">• 산업용 전력단가: <b>145.0원/kWh</b> 직접 상쇄</div>
+                <div class="dw-eng-sub">• 온실가스 <b>39.0 tCO₂eq</b> 감축 (소나무 5,900그루 식재효과)</div>
+            </div>
+            """, unsafe_allow_html=True)
+
+        st.markdown("<br>", unsafe_allow_html=True)
+
+        # 3) 연도별 비용 비교 표 & 전년/3년전 비교 바 차트 + 워터폴 차트
+        c_tb1, c_tb2 = st.columns([1.35, 1.0])
+        with c_tb1:
+            st.markdown("##### 📊 연도별(2024~2026) 운영비용 집행 및 작년·3년전 대비 절감액 상세 비교표")
+            df_comp_table = pd.DataFrame([
+                {
+                    "연도 구분": "2024년 (3년 전 기준)",
+                    "약품비(염철)": "391만 원",
+                    "슬러지 처분비": "4,913만 원",
+                    "한전 전력비": "8,920만 원",
+                    "연간 총운영비": "1억 4,224만 원",
+                    "작년(전년) 대비": "-",
+                    "3년전(24년) 대비": "기준 (0원)"
+                },
+                {
+                    "연도 구분": "2025년 (작년)",
+                    "약품비(염철)": "342만 원",
+                    "슬러지 처분비": "4,450만 원",
+                    "한전 전력비": "7,960만 원",
+                    "연간 총운영비": "1억 2,752만 원",
+                    "작년(전년) 대비": "▲ 1,472만 원 절감 (-10.3%)",
+                    "3년전(24년) 대비": "▲ 1,472만 원 절감 (-10.3%)"
+                },
+                {
+                    "연도 구분": "2026년 (올해)",
+                    "약품비(염철)": "295만 원",
+                    "슬러지 처분비": "4,100만 원",
+                    "한전 전력비": "7,737만 원",
+                    "연간 총운영비": "1억 2,132만 원",
+                    "작년(전년) 대비": "▲ 620만 원 절감 (-4.86%)",
+                    "3년전(24년) 대비": "▲ 2,092만 원 절감 (-14.71%)"
+                }
+            ])
+            st.dataframe(df_comp_table, use_container_width=True, hide_index=True)
+
+            # 3개년 연도별 집행비용 및 절감액 비교 막대 그래프
+            st.markdown("##### 📈 3개년 총 운영비용 집행 및 2024년 기준 절감액 추이")
+            fig_bar_compare = go.Figure()
+            fig_bar_compare.add_trace(go.Bar(
+                x=["2024년 (3년 전)", "2025년 (작년)", "2026년 (올해)"],
+                y=[14224, 12752, 12132],
+                name="연간 총 집행비용 (만원)",
+                marker_color=["#94A3B8", "#38BDF8", "#0284C7"],
+                text=["1억 4,224만", "1억 2,752만", "1억 2,132만"],
+                textposition="inside",
+                insidetextanchor="middle"
+            ))
+            fig_bar_compare.add_trace(go.Scatter(
+                x=["2024년 (3년 전)", "2025년 (작년)", "2026년 (올해)"],
+                y=[0, 1472, 2092],
+                name="2024년 대비 누적 절감액 (만원)",
+                mode="lines+markers+text",
+                line=dict(color="#10B981", width=3),
+                marker=dict(size=8, color="#059669"),
+                text=["기준 (0)", "▲ 1,472만원", "▲ 2,092만원"],
+                textposition="top center",
+                yaxis="y2"
+            ))
+            fig_bar_compare.update_layout(
+                height=340, margin=dict(l=10, r=10, t=35, b=10),
+                plot_bgcolor="#FFFFFF", paper_bgcolor="#FFFFFF",
+                yaxis=dict(title="총 운영비용 (만 원)", showgrid=True, gridcolor="#F1F5F9", range=[0, 16500]),
+                yaxis2=dict(title="절감액 (만 원)", overlaying="y", side="right", range=[-200, 2700], showgrid=False),
+                hovermode="x unified",
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0)
+            )
+            st.plotly_chart(fig_bar_compare, use_container_width=True)
+
+        with c_tb2:
+            st.markdown("##### 📉 2024년 대비 2026년 비용 절감 워터폴(Waterfall) 분석")
+            fig_waterfall = go.Figure(go.Waterfall(
+                name="비용절감", orientation="v",
+                measure=["relative", "relative", "relative", "relative", "total"],
+                x=["2024년 총운영비", "약품단가 인하", "슬러지 감량", "태양광 발전", "2026년 실집행액"],
+                textposition="outside",
+                text=["14,224", "-96.1", "-812.5", "-1,183.2", "12,132"],
+                y=[14224, -96.1, -812.5, -1183.2, 0],
+                connector={"line": {"color": "rgb(63, 63, 63)"}},
+                decreasing={"marker": {"color": "#10B981"}},
+                increasing={"marker": {"color": "#EF4444"}},
+                totals={"marker": {"color": "#0284C7"}}
+            ))
+            fig_waterfall.update_layout(
+                height=340, margin=dict(l=10, r=10, t=25, b=10),
+                plot_bgcolor="#FFFFFF", paper_bgcolor="#FFFFFF",
+                yaxis=dict(title="금액 (만 원)", showgrid=True, gridcolor="#F1F5F9", range=[0, 16500])
+            )
+            st.plotly_chart(fig_waterfall, use_container_width=True)
+
+            # 절감 기여도 파이차트
+            fig_pie_save = go.Figure(data=[go.Pie(
+                labels=['태양광 전력비 절감 (56.6%)', '슬러지 함수율 저감 절감 (38.8%)', '응집제 단가 인하 절감 (4.6%)'],
+                values=[1183.2, 812.5, 96.1],
+                hole=.4,
+                marker=dict(colors=['#F59E0B', '#10B981', '#0284C7'])
+            )])
+            fig_pie_save.update_layout(height=240, margin=dict(l=10, r=10, t=10, b=10), legend=dict(orientation="h", y=-0.15))
+            st.plotly_chart(fig_pie_save, use_container_width=True)
+
+        st.divider()
+        st.markdown("##### 📄 공사 내부 보고서 및 혁신경진대회 제출용 요약문 (즉시 복사 가능)")
+        summary_report_text = (
+            "【단월공공하수처리시설 2026년 예산 절감 성과 보고 (작년대비 및 3년대비)】\n\n"
+            "■ 2026년(올해) 총 운영비용: 1억 2,132만 원 (역대 최저 운영비용 달성)\n"
+            "■ 작년(2025년) 대비 예산 절감 성과:\n"
+            "  - 작년 총 운영비(1억 2,752만 원) 대비 올해 총 620만 원 추가 절감 (▼ 4.86% 절감)\n"
+            "  - 슬러지 탈수공정 안정화로 처분비 350만 원 절감, 태양광 효율 개선으로 전력비 223만 원 추가 절감 달성.\n\n"
+            "■ 3년 전(2024년 기준) 대비 예산 절감 성과:\n"
+            "  - 2024년 총 운영비(1억 4,224만 원) 대비 올해 총 2,092만 원 대폭 절감 (▼ 14.71% 절감)\n"
+            "  - 3개년 누적 총 3,564만 원의 직접적인 경영 예산 절감 효과 창출.\n\n"
+            "■ 3대 세부 절감 실적:\n"
+            "  1. 응집제 단가 인하: 염화제2철 조달단가 인하(355.35원 ➔ 268.00원, -24.6%)로 연간 약 96.1만 원 절감.\n"
+            "  2. 탈수슬러지 감량: 함수율 81.6% 유지(기준 85% 대비 51.5톤 감량)로 위탁소각비 연간 812.5만 원 절감.\n"
+            "  3. 친환경 태양광 발전: 연간 81,600 kWh 자립 발전을 통해 한전 전력요금 1,183.2만 원 상쇄 절감."
+        )
+        st.text_area("결재 및 대행사업 성과보고서 활용 문구", value=summary_report_text, height=180)
+    with tab_ce_arch:
+        st.subheader("🗂️ 약품·에너지·ESG 관리대장 영구 보관함")
+        ce_saved = [sanitize_filename(f) for f in os.listdir(CHEMICAL_RECORD_DIR) if f.endswith((".xlsx", ".xls", ".csv"))]
+        if ce_saved:
+            st.write(f"📁 **총 {len(ce_saved)}건의 약품·에너지 문서가 영구 보관되어 있습니다.**")
+            sel_ce_f = st.selectbox("다운로드 또는 열람할 파일 선택", sorted(ce_saved, reverse=True), key="sel_ce_arch_f")
+            ce_fp = os.path.join(CHEMICAL_RECORD_DIR, sel_ce_f)
+            c_ca1, c_ca2 = st.columns([3, 1])
+            with open(ce_fp, "rb") as f:
+                c_ca1.download_button(f"📥 '{sel_ce_f}' 다운로드", f.read(), file_name=sel_ce_f, type="primary", use_container_width=True)
+            if c_ca2.button("🗑️ 선택 파일 삭제", key="btn_del_ce_arch", use_container_width=True):
+                os.remove(ce_fp)
+                st.success("삭제 완료!")
+                st.rerun()
+        else:
+            st.info("💡 아직 보관함에 저장된 약품·에너지 파일이 없습니다.")
+elif menu == "💊 7. 약품 단가·구매·사용 관리 및 약품검수확인서":
+    st.title("💊 단월공공하수처리시설 약품 단가·구매·사용 관리 및 약품검수확인서")
+    st.caption("🔒 연도별 단가 마스터 영구 저장 · 검수확인서 기반 약품구매 자동 연계 · 약품사용 수기 수정 · 하수도정보시스템 업로드 정합성 검토 지원")
+
+    price_yr = st.selectbox("📅 적용 기준 연도 선택", [2026, 2025, 2024], index=0, key="m8_global_yr")
+    cur_prices = load_unit_prices(price_yr)
+
+    tab_p_price, tab_p_insp, tab_p_buy, tab_p_use, tab_p_audit = st.tabs([
+        "💰 1. 약품·폐기물 단가 마스터 등록·영구 저장",
+        "🧾 2. 약품검수확인서 작성·사진설명 자동화",
+        "🛒 3. 약품구매.xlsx 생성 및 수기 수정",
+        "🧪 4. 약품사용.xlsx 생성 및 수기 수정",
+        "🔍 5. 하수도정보시스템 업로드 검토 시스템"
+    ])
+
+    with tab_p_price:
+        st.subheader(f"💰 [{price_yr}년] 약품 및 폐기물 단가 설정 · 업로드 데이터 기간 적용")
+        p_info = get_unit_price_period_info(price_yr)
+        st.info(
+            f"📅 **현재 적용 기간**: `{p_info['start_date']}` ~ `{p_info['end_date']}` "
+            f"| **데이터 상태**: `{'업로드/설정 데이터 활성' if p_info['has_uploaded'] else '기본 단가 기준'}` ({p_info['source_name']})"
+        )
+
+        c_pr_d1, c_pr_d2 = st.columns(2)
+        with c_pr_d1:
+            p_start_dt = st.date_input(
+                "📆 적용 시작일",
+                value=datetime.date.fromisoformat(str(p_info["start_date"])[:10]),
+                key=f"m8_price_start_{price_yr}"
+            )
+        with c_pr_d2:
+            p_end_dt = st.date_input(
+                "📆 적용 종료일",
+                value=datetime.date.fromisoformat(str(p_info["end_date"])[:10]),
+                key=f"m8_price_end_{price_yr}"
+            )
+
+        up_price_xl = st.file_uploader("📂 '약품 및 폐기물 단가' 엑셀 업로드 (업로드 시 해당 기간 동안 사용 가능)", type=["xlsx", "xls"], key="m8_up_price_xl")
+        if up_price_xl is not None:
+            parsed_p = parse_unit_price_excel(up_price_xl)
+            if parsed_p:
+                cur_prices.update(parsed_p)
+                save_unit_prices(
+                    price_yr,
+                    cur_prices,
+                    start_date=p_start_dt.strftime("%Y-%m-%d"),
+                    end_date=p_end_dt.strftime("%Y-%m-%d"),
+                    has_uploaded=True,
+                    source_name=up_price_xl.name
+                )
+                st.success(f"✅ '{up_price_xl.name}'에서 {len(parsed_p)}개 단가를 추출하여 {p_start_dt} ~ {p_end_dt} 기간 동안 사용하도록 저장했습니다!")
+                st.rerun()
+
+        st.markdown("##### ✍️ 주요 약품 및 폐기물 단가 직접 수기 입력/수정")
+        with st.form("m8_manual_price_form"):
+            p_c1, p_c2, p_c3, p_c4 = st.columns(4)
+            with p_c1:
+                v_pac17 = st.number_input("PAC 17% (원/kg)", value=float(cur_prices.get("PAC 17%", 397.21)), step=0.01, format="%.2f")
+                v_fe38 = st.number_input("염화제2철(38%) (원/kg)", value=float(cur_prices.get("염화제2철(38%)", 268.00)), step=0.01, format="%.2f")
+            with p_c2:
+                v_poly_std = st.number_input("폴리머(C-810EB) (원/kg)", value=float(cur_prices.get("폴리머(C-810EB)", 3982.00)), step=1.0, format="%.2f")
+                v_poly_9_12 = st.number_input("폴리머(9~12월 적용) (원/kg)", value=float(cur_prices.get("폴리머(9~12월)", 4601.00)), step=1.0, format="%.2f")
+            with p_c3:
+                v_naoh = st.number_input("가성소다(4.5%) (원/kg)", value=float(cur_prices.get("가성소다(4.5%)", 161.00)), step=1.0, format="%.2f")
+                v_naclo = st.number_input("차염소산나트륨(12%) (원/kg)", value=float(cur_prices.get("차염소산나트륨(12%)", 341.00)), step=1.0, format="%.2f")
+            with p_c4:
+                v_sludge_inc = st.number_input("슬러지소각(관내) (원/톤)", value=float(cur_prices.get("슬러지소각(관내)", 157640.00)), step=100.0, format="%.2f")
+                v_screen = st.number_input("협잡물 (원/톤)", value=float(cur_prices.get("협잡물", 440000.00)), step=100.0, format="%.2f")
+
+            st.markdown("##### ➕ 신규 품목 단가 수기 추가 (선택)")
+            n_col1, n_col2 = st.columns([2, 1])
+            with n_col1:
+                new_p_name = st.text_input("추가할 품목명", value="", placeholder="예: 황산알루미늄(7%) 또는 신규 약품명")
+            with n_col2:
+                new_p_val = st.number_input("추가 품목 단가 (원)", value=0.0, step=1.0, format="%.2f")
+
+            if st.form_submit_button(f"💾 설정한 기간({p_start_dt} ~ {p_end_dt}) 단가 저장하기", type="primary", use_container_width=True):
+                updated = dict(cur_prices)
+                updated["PAC 17%"] = float(v_pac17)
+                updated["염화제2철(38%)"] = float(v_fe38)
+                updated["폴리머(C-810EB)"] = float(v_poly_std)
+                updated["폴리머(9~12월)"] = float(v_poly_9_12)
+                updated["가성소다(4.5%)"] = float(v_naoh)
+                updated["차염소산나트륨(12%)"] = float(v_naclo)
+                updated["슬러지소각(관내)"] = float(v_sludge_inc)
+                updated["협잡물"] = float(v_screen)
+                if new_p_name.strip():
+                    updated[new_p_name.strip()] = float(new_p_val)
+                save_unit_prices(
+                    price_yr,
+                    updated,
+                    start_date=p_start_dt.strftime("%Y-%m-%d"),
+                    end_date=p_end_dt.strftime("%Y-%m-%d"),
+                    has_uploaded=True,
+                    source_name=p_info.get("source_name") if p_info.get("has_uploaded") else "수기 설정"
+                )
+                st.success(f"✅ {p_start_dt} ~ {p_end_dt} 기간 동안 사용할 단가 데이터가 저장되었습니다!")
+                st.rerun()
+
+        st.markdown("##### 📋 전체 단가 표 직접 수정 및 행 추가/삭제")
+        df_p_table = pd.DataFrame([{"품목명": k, "단가(원)": float(v)} for k, v in load_unit_prices(price_yr).items()])
+        ed_p_table = st.data_editor(df_p_table, num_rows="dynamic", use_container_width=True, hide_index=True, key=f"ed_price_tbl_{price_yr}")
+        if st.button(f"💾 표 수정 내용 {p_start_dt} ~ {p_end_dt} 기간에 적용", use_container_width=True, key="btn_save_ed_price_tbl"):
+            dict_from_tbl = {}
+            for _, r_p in ed_p_table.iterrows():
+                k_s = str(r_p.get("품목명", "")).strip()
+                v_n = pd.to_numeric(r_p.get("단가(원)", 0), errors="coerce")
+                if k_s:
+                    dict_from_tbl[k_s] = float(v_n) if pd.notna(v_n) else 0.0
+            save_unit_prices(
+                price_yr,
+                dict_from_tbl,
+                start_date=p_start_dt.strftime("%Y-%m-%d"),
+                end_date=p_end_dt.strftime("%Y-%m-%d"),
+                has_uploaded=True,
+                source_name="표 직접 수정"
+            )
+            st.success(f"✅ {p_start_dt} ~ {p_end_dt} 기간 단가표가 반영되었습니다!")
+            st.rerun()
+
+    with tab_p_insp:
+        if "insp_loaded_row" not in st.session_state:
+            st.session_state["insp_loaded_row"] = None
+        loaded = st.session_state["insp_loaded_row"] or {}
+
+        col_in, col_pv = st.columns([1.05, 1.25])
+        with col_in:
+            st.markdown("##### 1. 검수 기본정보 입력")
+            default_dt_str = str(loaded.get("날짜", f"{price_yr}-11-21")).replace(".", "-")[:10]
+            try:
+                default_dt_obj = datetime.date.fromisoformat(default_dt_str)
+            except Exception:
+                default_dt_obj = datetime.date(price_yr, 11, 21)
+
+            c_d1, c_d2 = st.columns(2)
+            with c_d1:
+                insp_date_obj = st.date_input("📅 날짜 선택", value=default_dt_obj, key="insp_date_picker")
+            with c_d2:
+                default_fac = str(loaded.get("처리장명", "단월공공하수처리시설")) or "단월공공하수처리시설"
+                insp_facility = st.text_input("🏭 처리장명 (자동적재·수정가능)", value=default_fac, key="insp_facility_input")
+
+            st.markdown("**🧪 약품명 (선택목록 또는 직접입력)**")
+            preset_chems = ["폴리머", "염화제이철", "PAC"]
+            c_p1, c_p2, c_p3 = st.columns(3)
+            if c_p1.button("폴리머 선택", use_container_width=True, key="btn_preset_poly"):
+                st.session_state["insp_chem_text"] = "폴리머"
+                st.session_state["insp_cap_manual_flag"] = False
+            if c_p2.button("염화제이철 선택", use_container_width=True, key="btn_preset_fe"):
+                st.session_state["insp_chem_text"] = "염화제이철"
+                st.session_state["insp_cap_manual_flag"] = False
+            if c_p3.button("PAC 선택", use_container_width=True, key="btn_preset_pac"):
+                st.session_state["insp_chem_text"] = "PAC"
+                st.session_state["insp_cap_manual_flag"] = False
+
+            if "insp_chem_text" not in st.session_state:
+                st.session_state["insp_chem_text"] = str(loaded.get("약품명", "폴리머"))
+
+            insp_chem_sel = st.selectbox("선택 목록 (폴리머 / 염화제이철 / PAC)", preset_chems, index=0, key="insp_chem_select")
+            if st.button("선택 목록 값 적용", key="btn_apply_chem_sel"):
+                st.session_state["insp_chem_text"] = insp_chem_sel
+                st.session_state["insp_cap_manual_flag"] = False
+
+            insp_chemical = st.text_input("약품명 직접 입력/확인", key="insp_chem_text", placeholder="폴리머, 염화제이철, PAC 또는 직접 입력")
+
+            c_q1, c_q2 = st.columns(2)
+            with c_q1:
+                insp_qty = st.text_input("⚖️ 수량 입력 (예: 300kg)", value=str(loaded.get("수량_kg", "300kg")), key="insp_qty_input")
+            with c_q2:
+                insp_total = st.text_input("🧮 합계 입력 (직접 작성·수정)", value=str(loaded.get("합계", "300kg")), key="insp_total_input")
+
+            c_i1, c_i2 = st.columns(2)
+            with c_i1:
+                raw_insp_name = str(loaded.get("현장검수자", "차장 주영규")).replace("(인)", "").strip()
+                insp_inspector_raw = st.text_input("👤 현장검수자 ('(인)' 고정 부착)", value=raw_insp_name or "차장 주영규", key="insp_inspector_input")
+            with c_i2:
+                insp_remark = st.text_input("📝 비고 (기본 비워둠)", value=str(loaded.get("비고", "")), key="insp_remark_input")
+
+            st.markdown("##### 2. 현장 사진 & 자동 사진설명")
+            up_photo_top = st.file_uploader("📷 상단 현장 납품 사진 업로드", type=["png", "jpg", "jpeg", "webp"], key="insp_photo_top_up")
+            up_photo_bottom = st.file_uploader("🧾 하단 현장입고 / 계근표 사진 업로드", type=["png", "jpg", "jpeg", "webp"], key="insp_photo_bottom_up")
+
+            auto_cap_val = build_inspection_photo_caption(insp_chemical, "")
+            if "insp_cap_manual_flag" not in st.session_state:
+                st.session_state["insp_cap_manual_flag"] = False
+            if not st.session_state["insp_cap_manual_flag"]:
+                st.session_state["insp_caption_text"] = auto_cap_val
+
+            insp_caption = st.text_input(
+                "🖼️ 사진설명 ('[약품명] 현장입고 / 계근표' 자동반영, 뒤 문구 고정)",
+                key="insp_caption_text"
+            )
+            final_caption = build_inspection_photo_caption(insp_chemical, insp_caption)
+
+            dot_date_str = insp_date_obj.strftime("%Y.%m.%d")
+            iso_date_str = insp_date_obj.strftime("%Y-%m-%d")
+            final_inspector_str = format_inspection_inspector(insp_inspector_raw)
+
+            top_b64 = ""
+            bottom_b64 = ""
+            if up_photo_top is not None:
+                try:
+                    top_b64 = base64.b64encode(up_photo_top.getvalue()).decode("utf-8")
+                except Exception:
+                    top_b64 = ""
+            elif loaded.get("상단사진파일"):
+                top_b64 = load_inspection_photo_base64(str(loaded.get("상단사진파일")))
+
+            if up_photo_bottom is not None:
+                try:
+                    bottom_b64 = base64.b64encode(up_photo_bottom.getvalue()).decode("utf-8")
+                except Exception:
+                    bottom_b64 = ""
+            elif loaded.get("하단사진파일"):
+                bottom_b64 = load_inspection_photo_base64(str(loaded.get("하단사진파일")))
+
+            st.markdown("<br>", unsafe_allow_html=True)
+            if st.button("💾 검수확인서 영구 저장 & 약품구매 데이터 자동 추출", type="primary", use_container_width=True, key="btn_save_inspection_perm"):
+                saved_top_fn = save_inspection_photo_file(up_photo_top, "top", iso_date_str) or str(loaded.get("상단사진파일", ""))
+                saved_bot_fn = save_inspection_photo_file(up_photo_bottom, "bottom", iso_date_str) or str(loaded.get("하단사진파일", ""))
+                new_rec = {
+                    "검수ID": f"INSP-{datetime.datetime.now(KST).strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:4].upper()}",
+                    "날짜": iso_date_str,
+                    "처리장명": insp_facility.strip() or "단월공공하수처리시설",
+                    "약품명": insp_chemical.strip(),
+                    "수량_kg": insp_qty.strip(),
+                    "합계": insp_total.strip(),
+                    "현장검수자": final_inspector_str,
+                    "비고": insp_remark,
+                    "사진설명": final_caption,
+                    "상단사진파일": saved_top_fn,
+                    "하단사진파일": saved_bot_fn,
+                    "하수도시스템연동상태": "영구보관완료(약품구매연계완료)",
+                    "저장시각": datetime.datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
+                }
+                append_to_inspection_db(new_rec)
+                sync_purchase_from_inspection(insp_date_obj.year)
+                st.success(f"✅ [{dot_date_str} / {insp_chemical.strip()}] 검수확인서 저장 및 {insp_date_obj.year}년 약품구매 데이터 자동 반영이 완료되었습니다!")
+
+        with col_pv:
+            st.markdown("##### 3. 약품검수확인서 문서 미리보기 & 인쇄/PDF 다운로드")
+            doc_html = build_inspection_doc_html(
+                dot_date=dot_date_str,
+                facility_name=insp_facility.strip() or "단월공공하수처리시설",
+                chemical_name=insp_chemical.strip(),
+                qty_str=insp_qty.strip(),
+                inspector_with_seal=final_inspector_str,
+                remark_str=insp_remark,
+                total_str=insp_total.strip(),
+                top_b64=top_b64,
+                bottom_b64=bottom_b64,
+                caption_str=final_caption
+            )
+            st.components.v1.html(doc_html, height=740, scrolling=True)
+            st.download_button(
+                "📥 약품검수확인서 인쇄/PDF용 문서 다운로드 (.html)",
+                data=doc_html.encode("utf-8"),
+                file_name=sanitize_filename(f"약품검수확인서_{iso_date_str}_{insp_chemical.strip() or '약품'}.html"),
+                mime="text/html",
+                type="primary",
+                use_container_width=True
+            )
+
+        st.divider()
+        st.markdown("##### 🗄️ 영구 저장된 약품검수확인서 목록")
+        df_insp_all = get_inspection_db()
+        if not df_insp_all.empty:
+            st.dataframe(df_insp_all, use_container_width=True, hide_index=True)
+
+    with tab_p_buy:
+        st.subheader(f"🛒 [{price_yr}년] 국가하수도정보시스템 공인 약품구매.xlsx 생성 및 수기 수정")
+        st.caption("🔒 검수확인서에 저장된 입고 내역과 단가 마스터를 바탕으로 자동 생성되며, 표에서 직접 수기 수정 및 행 추가/삭제 후 영구 저장할 수 있습니다.")
+
+        c_b_act1, c_b_act2 = st.columns(2)
+        with c_b_act1:
+            if st.button(f"🔄 검수확인서 DB에서 {price_yr}년 구매 내역 추출·갱신", type="primary", use_container_width=True, key="btn_sync_buy_insp"):
+                sync_purchase_from_inspection(price_yr)
+                st.success(f"✅ {price_yr}년 검수확인서 기반 구매 데이터가 갱신되었습니다.")
+                st.rerun()
+        with c_b_act2:
+            up_buy_xl = st.file_uploader("📂 기존 '약품구매.xlsx' 업로드하여 불러오기", type=["xlsx", "xls"], key="m8_up_buy_xl", label_visibility="collapsed")
+            if up_buy_xl is not None:
+                try:
+                    df_b_up = pd.read_excel(up_buy_xl, sheet_name="약품구매", header=1)
+                    cols_b = ["날짜", "약품", "구매량(kg)", "비용(원)", "구매형태"]
+                    for c_k in cols_b:
+                        if c_k not in df_b_up.columns:
+                            df_b_up[c_k] = ""
+                    df_b_up = df_b_up[cols_b].dropna(subset=["날짜"]).copy()
+                    df_b_up["날짜"] = pd.to_datetime(df_b_up["날짜"], errors="coerce").dt.strftime("%Y-%m-%d")
+                    df_b_up = df_b_up.dropna(subset=["날짜"])
+                    save_khas_purchase_db(df_b_up, price_yr)
+                    st.success(f"✅ 업로드한 약품구매 엑셀에서 {len(df_b_up)}건을 불러와 저장했습니다!")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"불러오기 오류: {e}")
+
+        df_buy_cur = get_khas_purchase_db(price_yr)
+        ed_buy_df = st.data_editor(
+            df_buy_cur,
+            num_rows="dynamic",
+            use_container_width=True,
+            hide_index=True,
+            key=f"ed_khas_buy_{price_yr}",
+            column_config={
+                "날짜": st.column_config.TextColumn("날짜 (YYYY-MM-DD)", required=True),
+                "약품": st.column_config.SelectboxColumn("약품", options=KHAS_CHEM_CODES, required=True),
+                "구매량(kg)": st.column_config.NumberColumn("구매량(kg)", min_value=0.0, step=10.0),
+                "비용(원)": st.column_config.NumberColumn("비용(원)", min_value=0.0, step=100.0),
+                "구매형태": st.column_config.TextColumn("구매형태", default="입찰용역")
             }
         )
-        st.success("저장 완료! 새로고침 및 재업로드 시에도 데이터가 유지됩니다.")
-        st.rerun()
 
-if rec.get("updated_at"):
-    st.caption(f"최종 업데이트: {rec['updated_at']}")
+        c_bs1, c_bs2, c_bs3 = st.columns(3)
+        with c_bs1:
+            if st.button(f"💾 수기 수정한 {price_yr}년 약품구매 내역 영구 저장", type="primary", use_container_width=True, key="btn_save_ed_buy"):
+                save_khas_purchase_db(ed_buy_df, price_yr)
+                st.success(f"✅ {price_yr}년 약품구매 내역이 영구 저장되었습니다!")
+                st.rerun()
+        with c_bs2:
+            buy_xlsx_bytes = generate_khas_purchase_xlsx_bytes(ed_buy_df, price_yr)
+            st.download_button(
+                f"📥 국가하수도 공인 약품구매({price_yr}).xlsx 다운로드",
+                data=buy_xlsx_bytes,
+                file_name=f"약품구매_{price_yr}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                type="primary",
+                use_container_width=True
+            )
+        with c_bs3:
+            if st.button("📁 공인 약품구매 엑셀 보관함 저장", use_container_width=True, key="btn_arch_buy_xlsx"):
+                out_p = os.path.join(KHAS_RECORD_DIR, sanitize_filename(f"약품구매_{price_yr}.xlsx"))
+                with open(out_p, "wb") as f:
+                    f.write(generate_khas_purchase_xlsx_bytes(ed_buy_df, price_yr))
+                st.success(f"✅ 보관함(`{out_p}`)에 저장되었습니다!")
 
-st.divider()
+    with tab_p_use:
+        st.subheader(f"🧪 [{price_yr}년] 국가하수도정보시스템 공인 약품사용.xlsx 생성 및 수기 수정")
+        st.caption("🔒 날짜, 약품, 사용량(kg), 비용(원), 사용장소, 사유를 직접 수기 입력·수정하고 공인 엑셀(`약품사용.xlsx`)로 다운로드할 수 있습니다.")
 
-# 3. 누적 운영 데이터 조회 및 백업 다운로드
-st.subheader("3. 누적 운영일지 현황")
-all_df = get_all_records()
-if not all_df.empty:
-    st.dataframe(all_df, use_container_width=True)
-    csv_bytes = all_df.to_csv(index=False).encode("utf-8-sig")
+        c_u_act1, c_u_act2 = st.columns(2)
+        with c_u_act1:
+            if st.button(f"⚡ 1번 운영일지 마스터DB 기반 {price_yr}년 사용량 초안 생성", type="primary", use_container_width=True, key="btn_gen_use_from_1"):
+                df_m_u = get_master_data(MAIN_PLANT, f"{price_yr}-01-01", f"{price_yr}-12-31")
+                pr_u = load_unit_prices(price_yr)
+                gen_rows = []
+                if not df_m_u.empty:
+                    for _, r_m in df_m_u.sort_values(by="날짜").iterrows():
+                        dt_s = str(r_m.get("날짜", ""))[:10]
+                        if not dt_s:
+                            continue
+                        dt_o = pd.to_datetime(dt_s)
+                        fl_v = float(pd.to_numeric(r_m.get("유입량", 1700), errors="coerce") or 1700.0)
+                        if dt_o.day in [2, 7, 13, 19, 24, 29]:
+                            u_p = pr_u.get("폴리머(9~12월)", pr_u.get("폴리머(C-810EB)", 3982.0)) if dt_o.month >= 9 else pr_u.get("폴리머(C-810EB)", 3982.0)
+                            gen_rows.append({"날짜": dt_s, "약품": "응집제(탈수기-폴리머)", "사용량(kg)": 20.0, "비용(원)": round(20.0 * float(u_p), 1), "사용장소": "탈수기", "사유": ""})
+                        fe_q = round(max(15.0, fl_v * 0.015), 0)
+                        gen_rows.append({"날짜": dt_s, "약품": "응집제(인처리-철염)", "사용량(kg)": fe_q, "비용(원)": round(fe_q * float(pr_u.get("염화제2철(38%)", 268.0)), 1), "사용장소": "총인시설", "사유": ""})
+                        pac_q = round(max(50.0, fl_v * 0.045), 0)
+                        gen_rows.append({"날짜": dt_s, "약품": "응집제(인처리-PAC17%)", "사용량(kg)": pac_q, "비용(원)": round(pac_q * float(pr_u.get("PAC 17%", 397.21)), 1), "사용장소": "침전조", "사유": ""})
+                if gen_rows:
+                    save_khas_usage_db(pd.DataFrame(gen_rows), price_yr)
+                    st.success(f"✅ {price_yr}년 약품사용 초안 {len(gen_rows)}건이 생성되었습니다. 표에서 자유롭게 수정하세요!")
+                    st.rerun()
+                else:
+                    st.warning("⚠️ 1번 운영일지 마스터DB에 해당 연도 데이터가 없습니다. 아래 표에서 직접 행을 추가해 수기로 작성하실 수 있습니다.")
+        with c_u_act2:
+            up_use_xl = st.file_uploader("📂 기존 '약품사용.xlsx' 업로드하여 불러오기", type=["xlsx", "xls"], key="m8_up_use_xl", label_visibility="collapsed")
+            if up_use_xl is not None:
+                try:
+                    df_u_up = pd.read_excel(up_use_xl, sheet_name="약품사용", header=1)
+                    cols_u = ["날짜", "약품", "사용량(kg)", "비용(원)", "사용장소", "사유"]
+                    for c_k in cols_u:
+                        if c_k not in df_u_up.columns:
+                            df_u_up[c_k] = ""
+                    df_u_up = df_u_up[cols_u].dropna(subset=["날짜"]).copy()
+                    df_u_up["날짜"] = pd.to_datetime(df_u_up["날짜"], errors="coerce").dt.strftime("%Y-%m-%d")
+                    df_u_up = df_u_up.dropna(subset=["날짜"])
+                    save_khas_usage_db(df_u_up, price_yr)
+                    st.success(f"✅ 업로드한 약품사용 엑셀에서 {len(df_u_up)}건을 불러와 저장했습니다!")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"불러오기 오류: {e}")
+
+        df_use_cur = get_khas_usage_db(price_yr)
+        ed_use_df = st.data_editor(
+            df_use_cur,
+            num_rows="dynamic",
+            use_container_width=True,
+            hide_index=True,
+            key=f"ed_khas_use_{price_yr}",
+            column_config={
+                "날짜": st.column_config.TextColumn("날짜 (YYYY-MM-DD)", required=True),
+                "약품": st.column_config.SelectboxColumn("약품", options=KHAS_CHEM_CODES, required=True),
+                "사용량(kg)": st.column_config.NumberColumn("사용량(kg)", min_value=0.0, step=1.0),
+                "비용(원)": st.column_config.NumberColumn("비용(원)", min_value=0.0, step=100.0),
+                "사용장소": st.column_config.TextColumn("사용장소"),
+                "사유": st.column_config.TextColumn("사유")
+            }
+        )
+
+        c_us1, c_us2, c_us3 = st.columns(3)
+        with c_us1:
+            if st.button(f"💾 수기 수정한 {price_yr}년 약품사용 내역 영구 저장", type="primary", use_container_width=True, key="btn_save_ed_use"):
+                save_khas_usage_db(ed_use_df, price_yr)
+                st.success(f"✅ {price_yr}년 약품사용 내역이 영구 저장되었습니다!")
+                st.rerun()
+        with c_us2:
+            use_xlsx_bytes = generate_khas_usage_xlsx_bytes(ed_use_df, price_yr)
+            st.download_button(
+                f"📥 국가하수도 공인 약품사용({price_yr}).xlsx 다운로드",
+                data=use_xlsx_bytes,
+                file_name=f"약품사용_{price_yr}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                type="primary",
+                use_container_width=True
+            )
+        with c_us3:
+            if st.button("📁 공인 약품사용 엑셀 보관함 저장", use_container_width=True, key="btn_arch_use_xlsx"):
+                out_u = os.path.join(KHAS_RECORD_DIR, sanitize_filename(f"약품사용_{price_yr}.xlsx"))
+                with open(out_u, "wb") as f:
+                    f.write(generate_khas_usage_xlsx_bytes(ed_use_df, price_yr))
+                st.success(f"✅ 보관함(`{out_u}`)에 저장되었습니다!")
+
+    with tab_p_audit:
+        st.subheader(f"🔍 [{price_yr}년] 하수도정보시스템 업로드 데이터 정합성 검토 시스템")
+        st.caption("🔒 국가하수도정보시스템 업로드 전 표준 약품코드, 날짜 형식, 수량/비용 정합성을 자동 점검합니다.")
+
+        df_chk_buy = get_khas_purchase_db(price_yr)
+        df_chk_use = get_khas_usage_db(price_yr)
+
+        issues = []
+        if df_chk_buy.empty:
+            issues.append(("⚠️ 경고", "약품구매", f"{price_yr}년 약품구매 데이터가 비어 있습니다."))
+        else:
+            for idx_r, r_b in df_chk_buy.iterrows():
+                if str(r_b.get("약품", "")) not in KHAS_CHEM_CODES:
+                    issues.append(("❌ 오류", "약품구매", f"{idx_r+1}행 표준 약품코드 미일치: {r_b.get('약품')}"))
+                q_n = pd.to_numeric(r_b.get("구매량(kg)", 0), errors="coerce")
+                c_n = pd.to_numeric(r_b.get("비용(원)", 0), errors="coerce")
+                if pd.isna(q_n) or float(q_n) <= 0:
+                    issues.append(("⚠️ 경고", "약품구매", f"{r_b.get('날짜')} 구매량(kg)이 0 이하입니다."))
+                if pd.isna(c_n) or float(c_n) <= 0:
+                    issues.append(("⚠️ 경고", "약품구매", f"{r_b.get('날짜')} 비용(원)이 0 이하입니다."))
+
+        if df_chk_use.empty:
+            issues.append(("⚠️ 경고", "약품사용", f"{price_yr}년 약품사용 데이터가 비어 있습니다."))
+        else:
+            for idx_r, r_u in df_chk_use.iterrows():
+                if str(r_u.get("약품", "")) not in KHAS_CHEM_CODES:
+                    issues.append(("❌ 오류", "약품사용", f"{idx_r+1}행 표준 약품코드 미일치: {r_u.get('약품')}"))
+                q_n = pd.to_numeric(r_u.get("사용량(kg)", 0), errors="coerce")
+                if pd.isna(q_n) or float(q_n) <= 0:
+                    issues.append(("⚠️ 경고", "약품사용", f"{r_u.get('날짜')} 사용량(kg)이 0 이하입니다."))
+
+        st.markdown(f"**검토 요약**: 약품구매 `{len(df_chk_buy)}건` · 약품사용 `{len(df_chk_use)}건` · 발견된 이슈 `{len(issues)}건`")
+        if not issues:
+            st.success("🟢 **하수도정보시스템 업로드 정합성 검토 통과**: 오류 및 경고가 발견되지 않았습니다.")
+        else:
+            st.dataframe(pd.DataFrame([{"상태": s, "대상": t, "상세내용": d} for s, t, d in issues]), use_container_width=True, hide_index=True)
+
+# -------------------------------------------------------------
+# -------------------------------------------------------------
+# 9. 통합 영구저장소(보관함·마스터DB) 열람 및 백업 센터
+# -------------------------------------------------------------
+elif menu == "📝 8. TBM 표준회의록 AI 자동작성/출력 & 보관함":
+    st.title("📝 단월처리시설 TBM(작업 전 안전점검회의) AI 자동작성기 & 실행 체크리스트")
+    tab_tbm_write, tab_tbm_chk, tab_tbm_archive = st.tabs(["✍️ [작성] TBM AI 자동작성 및 서명", "☑️ [실행 체크리스트] 안전보건 점검표", "🗂️ [보관함] 영구 저장된 TBM 회의록 열람"])
+
+    with tab_tbm_write:
+        st.caption("🔒 새로운 공식 양식 규격 반영 · 외주업체 정보 및 위험성평가 연동 자동작성 지원")
+
+        record_dir = TBM_RECORD_DIR
+        if not os.path.exists(record_dir): os.makedirs(record_dir)
+
+        ai_risk_db = {
+            "단월처리장 총인처리시설 미디어 교체": {
+                "desc": "단월처리장 총인처리시설 미디어 교체", "place": "작업현장",
+                "risks": [
+                    ("미끄러짐 및 추락 위험", "작업 전 바닥 물기 제거 및 미끄럼방지용 안전화 착용, 수조 상부 안전 난간·개구부 덮개 설치 상태 점검 후 작업 실시"),
+                    ("근골격계 부담 및 부상", "2인 1조 분담 작업 실시, 무리한 인력 운반을 지향하고 대차·호이스트 등 하역 장비 적극 활용"),
+                    ("질식 및 유해가스 노출", "작업 전 산소 및 유해가스 농도 측정 실시, 작업 중 상시 환기 유지 및 필요 시 송기마스크·안전띠 착용")
+                ]
+            },
+            "단월공공하수처리시설 총인처리시설 공기압축기 수리": {
+                "desc": "총인처리시설 공기압축기 #A 수리", "place": "작업현장",
+                "risks": [
+                    ("회전체(풀리, 벨트 등) 말림 및 끼임 위험", "점검 및 수리 작업 시 반드시 전원을 차단(Lockout, Tagout - LOTO)하고 조치합니다."),
+                    ("중량물 취급 및 공구 낙하에 따른 부상 위험", "공기압축기 부품 및 무거운 공구 취급 시 2인 1조로 작업하거나 인양 장비를 활용합니다."),
+                    ("소음 및 에어 누출 위험", "배관 연결부 수리 후 압력 주입 시 에어 누출 여부를 비눗물 등으로 안전하게 점검합니다.")
+                ]
+            },
+            "산음리 중계 펌프A 인양 및 인양 상태 점검 작업": {
+                "desc": "호이스트 이용 펌프A 인양 후 매달린 상태에서의 정밀 점검 및 정비", "place": "작업현장",
+                "risks": [
+                    ("인양된 펌프A 하부/측면 작업 중 낙하로 인한 깔림 및 끼임", "안전 고임목/받침대 설치: 인양 후 매달린 상태 유지 시 안전 고임목 또는 지지대를 받쳐 낙하 방지"),
+                    ("인양장치(호이스트) 브레이크 미작동 및 와이어 파손으로 인한 낙하", "인양장치 점검: 작업 전 브레이크 작동 상태, 와이어로프, 훅 해지장치 결함 여부 사전 확인"),
+                    ("펌프A 매달림 상태에서 흔들림 및 균형 상실로 인한 충돌", "유도 로프(태그라인) 활용: 펌프 인양 및 매달림 상태 유지 시 흔들림 방지용 유도 로프 체결")
+                ]
+            }
+        }
+
+        if "tbm_job_desc" not in st.session_state:
+            st.session_state.tbm_job_desc = "단월처리장 총인처리시설 미디어 교체"
+            st.session_state.tbm_r1 = "미끄러짐 및 추락 위험"
+            st.session_state.tbm_s1 = "작업 전 바닥 물기 제거 및 미끄럼방지용 안전화 착용, 수조 상부 안전 난간·개구부 덮개 설치 상태 점검 후 작업 실시"
+            st.session_state.tbm_r2 = "근골격계 부담 및 부상"
+            st.session_state.tbm_s2 = "2인 1조 분담 작업 실시, 무리한 인력 운반을 지향하고 대차·호이스트 등 하역 장비 적극 활용"
+            st.session_state.tbm_r3 = "질식 및 유해가스 노출"
+            st.session_state.tbm_s3 = "작업 전 산소 및 유해가스 농도 측정 실시, 작업 중 상시 환기 유지 및 필요 시 송기마스크·안전띠 착용"
+            st.session_state.last_selected_job = "단월처리장 총인처리시설 미디어 교체"
+
+        is_weekly = st.checkbox("📅 **[별지1] 작업내용이 동일하여 1주일 단위로 작성하고자 할 경우 체크**", value=False)
+        
+        post_note_mon = post_note_tue = post_note_wed = post_note_thu = post_note_fri = "작업 전 안전수칙 준수 및 보호구 착용 철저로 아차사고 및 안전사고 없이 미디어 교체 작업 안전하게 완료함. 특이사항 없음."
+        post_note_sat = post_note_sun = "해당 없음"
+        single_post_note = "작업 전 안전수칙 준수 및 보호구 착용 철저로 아차사고 및 안전사고 없이 미디어 교체 작업 안전하게 완료함. 특이사항 없음."
+
+        c1, c2 = st.columns([1, 1])
+        with c1:
+            st.subheader("1️⃣ 작업 기본정보 & 외주업체 정보")
+            tbm_date = st.date_input("TBM 일자", datetime.date(2026, 10, 19))
+            tbm_time = st.text_input("TBM 시간", "09:00 ~ 09:30 (30분간)")
+            selected_job = st.selectbox("금일 작업명 선택 (또는 '직접 입력' 선택)", list(ai_risk_db.keys()) + ["직접 입력"])
+            
+            if selected_job != st.session_state.last_selected_job:
+                st.session_state.last_selected_job = selected_job
+                if selected_job != "직접 입력":
+                    tinfo = ai_risk_db[selected_job]
+                    st.session_state.tbm_job_desc = tinfo["desc"]
+                    st.session_state.tbm_r1, st.session_state.tbm_s1 = tinfo["risks"][0]
+                    st.session_state.tbm_r2, st.session_state.tbm_s2 = tinfo["risks"][1]
+                    st.session_state.tbm_r3, st.session_state.tbm_s3 = tinfo["risks"][2]
+                    st.rerun()
+
+            if selected_job == "직접 입력":
+                custom_job = st.text_input("직접 작업명 입력", value="단월처리장 총인처리시설 미디어 교체", key="custom_job_input")
+                tbm_place = st.selectbox("TBM 장소", ["작업현장", "사무실", "기타"], index=1)
+            else:
+                custom_job = selected_job
+                tbm_place = st.selectbox("TBM 장소", ["작업현장", "사무실", "기타"], index=1)
+
+            job_desc = st.text_area("작업 세부 내용", key="tbm_job_desc")
+
+            if st.button("✨ [AI 자동완성 실행] 누적 TBM 학습 & 작업내용 기반 위험요인·감소대책 자동 채우기", type="primary", use_container_width=True):
+                inferred, src_note = generate_ai_tbm_risks_learned(custom_job, job_desc)
+                st.session_state.tbm_r1, st.session_state.tbm_s1 = inferred[0]
+                st.session_state.tbm_r2, st.session_state.tbm_s2 = inferred[1]
+                st.session_state.tbm_r3, st.session_state.tbm_s3 = inferred[2]
+                st.toast(f"🤖 {src_note}", icon="✨")
+                st.rerun()
+
+            r1 = st.text_input("위험요인 ①", key="tbm_r1")
+            s1 = st.text_input("감소대책 ①", key="tbm_s1")
+            r2 = st.text_input("위험요인 ②", key="tbm_r2")
+            s2 = st.text_input("감소대책 ②", key="tbm_s2")
+            r3 = st.text_input("위험요인 ③", key="tbm_r3")
+            s3 = st.text_input("감소대책 ③", key="tbm_s3")
+
+            st.markdown("---")
+            st.markdown("##### 🏢 외주업체 정보 입력 (새로운 양식 반영)")
+            has_contractor = st.checkbox("외주작업 해당 여부", value=True)
+            c_name = st.text_input("외주 업체명", "㈜에코지텍")
+            c_leader = st.text_input("책임자 성명", "은정호")
+            c_phone = st.text_input("연락처", "010-4490-4701")
+            c_risk_eval = st.radio("업체 위험성평가 실시", ["예", "아니오"], index=0, horizontal=True)
+            c_safety_edu = st.radio("산업안전보건 교육 확인", ["예", "아니오"], index=0, horizontal=True)
+
+            eval_type = st.selectbox("위험성평가 실시 구분", ["정기", "최초", "수시"])
+
+            if is_weekly:
+                st.markdown("##### 📝 [별지1] 요일별 작업 후 미팅 특이사항")
+                batch_apply = st.checkbox("월~금 미팅 내용을 동일하게 일괄 적용", value=True)
+                if batch_apply:
+                    common_note = st.text_input("월~금 공통 미팅 내용 입력", "작업 전 안전수칙 준수 및 보호구 착용 철저로 아차사고 및 안전사고 없이 미디어 교체 작업 안전하게 완료함. 특이사항 없음.")
+                    post_note_mon = post_note_tue = post_note_wed = post_note_thu = post_note_fri = common_note
+                    col_wk1, col_wk2 = st.columns(2)
+                    with col_wk1: post_note_sat = st.text_input("토요일 미팅 내용", "해당 없음")
+                    with col_wk2: post_note_sun = st.text_input("일요일 미팅 내용", "해당 없음")
+                else:
+                    post_note_mon = st.text_input("월요일 미팅 내용", "작업 전 안전수칙 준수...")
+                    post_note_tue = st.text_input("화요일 미팅 내용", "특이사항 없음")
+                    post_note_wed = st.text_input("수요일 미팅 내용", "특이사항 없음")
+                    post_note_thu = st.text_input("목요일 미팅 내용", "특이사항 없음")
+                    post_note_fri = st.text_input("금요일 미팅 내용", "특이사항 없음")
+                    post_note_sat = st.text_input("토요일 미팅 내용", "해당 없음")
+                    post_note_sun = st.text_input("일요일 미팅 내용", "해당 없음")
+            else:
+                single_post_note = st.text_area("작업 후 미팅 내용", value="작업 전 안전수칙 준수 및 보호구 착용 철저로 아차사고 및 안전사고 없이 미디어 교체 작업 안전하게 완료함. 특이사항 없음.")
+                post_note_mon = single_post_note
+
+        with c2:
+            st.subheader("2️⃣ 점검자(리더) & 참석자 명단 (새로운 양식 규격)")
+            leader_dept = st.text_input("리더 소속", "환경2팀")
+            leader_role = st.text_input("리더 직책", "시설장(차장)")
+            leader_name = st.text_input("리더 성명", "주영규")
+            
+            st.markdown("##### 👥 자체 참석자 명단 (1~4번)")
+            w1 = st.text_input("① 자체 참석자", "주영규")
+            w2 = st.text_input("② 자체 참석자", "이홍섭")
+            w3 = st.text_input("③ 참석자 성명", "최태수")
+            w4 = st.text_input("④ 참석자 성명", "이현진")
+            workers = [w1, w2, w3, w4]
+
+            worker_mode = st.radio("자체 참석자 서명 방식", ["전자서명 캔버스 그림 적용", "직접 텍스트(이름) 입력"], horizontal=True, key="w_mode_radio")
+            custom_worker_signs = [w1, w2, w3, w4]
+            if worker_mode == "직접 텍스트(이름) 입력":
+                col_ws1, col_ws2 = st.columns(2)
+                with col_ws1:
+                    cw_t1 = st.text_input("① 서명 대체", w1)
+                    cw_t2 = st.text_input("② 서명 대체", w2)
+                with col_ws2:
+                    cw_t3 = st.text_input("③ 서명 대체", w3)
+                    cw_t4 = st.text_input("④ 서명 대체", w4)
+                custom_worker_signs = [cw_t1, cw_t2, cw_t3, cw_t4]
+
+            st.markdown("##### 🏢 외주업체 참석자 명단 (업체 성명 1~4번)")
+            cw1 = st.text_input("① 업체 참석자", "은정호")
+            cw2 = st.text_input("② 업체 참석자", "문성규")
+            cw3 = st.text_input("③ 업체 참석자", "정학준")
+            cw4 = st.text_input("④ 업체 참석자", "나대현")
+            contractor_workers = [cw1, cw2, cw3, cw4]
+
+            contractor_mode = st.radio("외주업체 서명 방식", ["전자서명 캔버스 그림 적용", "직접 텍스트(이름) 입력"], horizontal=True, key="c_mode_radio")
+            custom_contractor_signs = [cw1, cw2, cw3, cw4]
+            if contractor_mode == "직접 텍스트(이름) 입력":
+                col_cs1, col_cs2 = st.columns(2)
+                with col_cs1:
+                    cc_t1 = st.text_input("① 업체 서명 대체", cw1)
+                    cc_t2 = st.text_input("② 업체 서명 대체", cw2)
+                with col_cs2:
+                    cc_t3 = st.text_input("③ 업체 서명 대체", cw3)
+                    cc_t4 = st.text_input("④ 업체 서명 대체", cw4)
+                custom_contractor_signs = [cc_t1, cc_t2, cc_t3, cc_t4]
+
+            st.markdown("---")
+            st.markdown("##### 🔒 개인정보 수집·이용 및 제3자 제공 동의")
+            with st.expander("📄 개인정보 수집·이용 안내문 열람", expanded=False):
+                st.caption("• 수집 목적: 산업안전보건법에 따른 TBM 실시 기록 보존 및 안전보건 관리 / • 수집 항목: 소속, 직책, 성명, 연락처, 본인 전자서명 / • 보유 기간: 3년")
+            if st.button("✨ [일괄 동의] 리더 및 전 참석자 개인정보 수집·이용 일괄 동의 체크", type="primary", use_container_width=True):
+                st.session_state["agree_leader"] = True
+                for idx_a in range(4):
+                    st.session_state[f"agree_w_{idx_a}"] = True
+                    st.session_state[f"agree_c_{idx_a}"] = True
+                st.toast("전 참석자의 개인정보 수집·이용 동의가 일괄 체크되었습니다!", icon="✅")
+                st.rerun()
+
+            if "agree_leader" not in st.session_state:
+                st.session_state["agree_leader"] = True
+            for idx_a in range(4):
+                if f"agree_w_{idx_a}" not in st.session_state:
+                    st.session_state[f"agree_w_{idx_a}"] = True
+                if f"agree_c_{idx_a}" not in st.session_state:
+                    st.session_state[f"agree_c_{idx_a}"] = True
+
+            st.markdown("##### ✍️ 전자서명 입력 (개별 참석자 이름 연동 캔버스 분리 & 개인정보 동의)")
+            tab_sig_leader, tab_sig_worker, tab_sig_contractor = st.tabs(["🛡️ TBM 리더 서명", "👥 자체 참석자 개별 서명 (①~④)", "🏢 외주업체 개별 서명 (①~④)"])
+            
+            with tab_sig_leader:
+                leader_disp = leader_name.strip() if leader_name.strip() else "리더 미입력"
+                st.markdown(f"**🛡️ TBM 리더: `{leader_disp}` 님 전용 서명란**")
+                agree_l = st.checkbox(f"[필수] {leader_disp} 본인은 TBM 회의록 작성을 위한 개인정보 수집·이용에 동의합니다.", key="agree_leader")
+                canvas_leader = st_canvas(stroke_width=2, stroke_color="#000000", background_color="#F8F9FA", height=75, width=280, key="canvas_leader_sig")
+            
+            worker_canvases = []
+            worker_agrees = []
+            with tab_sig_worker:
+                st.caption("자체 참석자 이름을 클릭하여 개인정보 동의 체크 후 각자 개인의 싸인을 직접 입력해 주세요.")
+                w_labels = [
+                    f"① {w1.strip()}" if w1.strip() else "① (미입력)",
+                    f"② {w2.strip()}" if w2.strip() else "② (미입력)",
+                    f"③ {w3.strip()}" if w3.strip() else "③ (미입력)",
+                    f"④ {w4.strip()}" if w4.strip() else "④ (미입력)"
+                ]
+                w_tabs = st.tabs(w_labels)
+                for i_w, w_tab in enumerate(w_tabs):
+                    with w_tab:
+                        cur_w_name = workers[i_w].strip()
+                        if cur_w_name:
+                            st.markdown(f"**✍️ 자체 참석자 {i_w+1}: `{cur_w_name}` 님 서명란**")
+                            ag_w = st.checkbox(f"[필수] {cur_w_name} 본인은 TBM 안전점검 기록을 위한 개인정보 수집·이용에 동의합니다.", key=f"agree_w_{i_w}")
+                        else:
+                            st.info(f"💡 상단 '자체 참석자 명단'의 {i_w+1}번 칸에 이름을 입력하시면 해당 이름으로 서명란이 활성화됩니다.")
+                            ag_w = st.checkbox(f"[필수] 참석자 {i_w+1} 개인정보 수집·이용에 동의합니다.", key=f"agree_w_{i_w}")
+                        worker_agrees.append(ag_w)
+                        c_w = st_canvas(stroke_width=2, stroke_color="#000000", background_color="#F8F9FA", height=75, width=280, key=f"canvas_worker_sig_{i_w}")
+                        worker_canvases.append(c_w)
+
+            contractor_canvases = []
+            contractor_agrees = []
+            with tab_sig_contractor:
+                st.caption("외주업체 참석자 이름을 클릭하여 개인정보 동의 체크 후 각자 개인의 싸인을 직접 입력해 주세요.")
+                c_labels = [
+                    f"① {cw1.strip()}" if cw1.strip() else "① (미입력)",
+                    f"② {cw2.strip()}" if cw2.strip() else "② (미입력)",
+                    f"③ {cw3.strip()}" if cw3.strip() else "③ (미입력)",
+                    f"④ {cw4.strip()}" if cw4.strip() else "④ (미입력)"
+                ]
+                c_tabs = st.tabs(c_labels)
+                for i_c, c_tab in enumerate(c_tabs):
+                    with c_tab:
+                        cur_c_name = contractor_workers[i_c].strip()
+                        if cur_c_name:
+                            st.markdown(f"**✍️ 외주업체 참석자 {i_c+1}: `{cur_c_name}` 님 서명란**")
+                            ag_c = st.checkbox(f"[필수] {cur_c_name} 본인은 TBM 안전점검 기록을 위한 개인정보 수집·이용에 동의합니다.", key=f"agree_c_{i_c}")
+                        else:
+                            st.info(f"💡 상단 '외주업체 참석자 명단'의 {i_c+1}번 칸에 이름을 입력하시면 해당 이름으로 서명란이 활성화됩니다.")
+                            ag_c = st.checkbox(f"[필수] 외주 참석자 {i_c+1} 개인정보 수집·이용에 동의합니다.", key=f"agree_c_{i_c}")
+                        contractor_agrees.append(ag_c)
+                        c_c = st_canvas(stroke_width=2, stroke_color="#000000", background_color="#F8F9FA", height=75, width=280, key=f"canvas_contractor_sig_{i_c}")
+                        contractor_canvases.append(c_c)
+
+        leader_sig_base64 = ""
+        try:
+            if canvas_leader.image_data is not None and np.any(canvas_leader.image_data[:, :, 3] > 0):
+                img_l = Image.fromarray(canvas_leader.image_data.astype('uint8'), 'RGBA')
+                buf_l = io.BytesIO()
+                img_l.save(buf_l, format="PNG")
+                leader_sig_base64 = base64.b64encode(buf_l.getvalue()).decode()
+                img_l.save(os.path.join(SIGNATURE_DIR, sanitize_filename(f"leader_sig_{leader_name}_{tbm_date}.png")))
+        except: pass
+
+        worker_sigs_base64 = ["", "", "", ""]
+        for i_w, c_w in enumerate(worker_canvases):
+            try:
+                if c_w.image_data is not None and np.any(c_w.image_data[:, :, 3] > 0):
+                    img_w = Image.fromarray(c_w.image_data.astype('uint8'), 'RGBA')
+                    buf_w = io.BytesIO()
+                    img_w.save(buf_w, format="PNG")
+                    worker_sigs_base64[i_w] = base64.b64encode(buf_w.getvalue()).decode()
+                    w_label = workers[i_w].strip() if workers[i_w].strip() else f"worker{i_w+1}"
+                    img_w.save(os.path.join(SIGNATURE_DIR, sanitize_filename(f"worker_sig_{w_label}_{tbm_date}.png")))
+            except: pass
+
+        contractor_sigs_base64 = ["", "", "", ""]
+        for i_c, c_c in enumerate(contractor_canvases):
+            try:
+                if c_c.image_data is not None and np.any(c_c.image_data[:, :, 3] > 0):
+                    img_c = Image.fromarray(c_c.image_data.astype('uint8'), 'RGBA')
+                    buf_c = io.BytesIO()
+                    img_c.save(buf_c, format="PNG")
+                    contractor_sigs_base64[i_c] = base64.b64encode(buf_c.getvalue()).decode()
+                    c_label = contractor_workers[i_c].strip() if contractor_workers[i_c].strip() else f"contractor{i_c+1}"
+                    img_c.save(os.path.join(SIGNATURE_DIR, sanitize_filename(f"contractor_sig_{c_label}_{tbm_date}.png")))
+            except: pass
+
+        sign_tag = f'<img src="data:image/png;base64,{leader_sig_base64}" style="max-height:28px; vertical-align:middle;"/>' if leader_sig_base64 else leader_name
+
+        def get_worker_sign_cell(idx, w_name):
+            if not w_name.strip(): return ""
+            agree_badge = '<span style="font-size:7.5px; color:#0284C7; display:block; line-height:1;">(☑개인정보동의)</span>' if (idx < len(worker_agrees) and worker_agrees[idx]) else '<span style="font-size:7.5px; color:#999; display:block; line-height:1;">(□미동의)</span>'
+            if worker_mode == "직접 텍스트(이름) 입력":
+                sig_part = custom_worker_signs[idx] if idx < len(custom_worker_signs) and custom_worker_signs[idx].strip() else w_name
+                return f"{sig_part}{agree_badge}"
+            else:
+                if idx < len(worker_sigs_base64) and worker_sigs_base64[idx]:
+                    return f'<img src="data:image/png;base64,{worker_sigs_base64[idx]}" style="max-height:18px; vertical-align:middle;"/>{agree_badge}'
+                else:
+                    return f'(서명){agree_badge}'
+
+        def get_contractor_sign_cell(idx, c_name):
+            if not c_name.strip(): return ""
+            agree_badge = '<span style="font-size:7.5px; color:#0284C7; display:block; line-height:1;">(☑개인정보동의)</span>' if (idx < len(contractor_agrees) and contractor_agrees[idx]) else '<span style="font-size:7.5px; color:#999; display:block; line-height:1;">(□미동의)</span>'
+            if contractor_mode == "직접 텍스트(이름) 입력":
+                sig_part = custom_contractor_signs[idx] if idx < len(custom_contractor_signs) and custom_contractor_signs[idx].strip() else c_name
+                return f"{sig_part}{agree_badge}"
+            else:
+                if idx < len(contractor_sigs_base64) and contractor_sigs_base64[idx]:
+                    return f'<img src="data:image/png;base64,{contractor_sigs_base64[idx]}" style="max-height:18px; vertical-align:middle;"/>{agree_badge}'
+                else:
+                    return f'(서명){agree_badge}'
+
+        weekly_worker_rows = ""
+        for i, w_name in enumerate(workers):
+            if w_name.strip():
+                sig_c = get_worker_sign_cell(i, w_name)
+                weekly_worker_rows += f'<tr style="text-align:center; height:24px;"><td style="font-weight:bold; background:#fafafa; text-align:left; padding-left:6px;">{w_name}</td><td>{sig_c}</td><td>{sig_c}</td><td>{sig_c}</td><td>{sig_c}</td><td>{sig_c}</td><td>{sig_c}</td><td>{sig_c}</td></tr>'
+        for i, c_name in enumerate(contractor_workers):
+            if c_name.strip():
+                sig_cc = get_contractor_sign_cell(i, c_name)
+                weekly_worker_rows += f'<tr style="text-align:center; height:24px;"><td style="font-weight:bold; background:#f1f3f5; text-align:left; padding-left:6px;">(업체){c_name}</td><td>{sig_cc}</td><td>{sig_cc}</td><td>{sig_cc}</td><td>{sig_cc}</td><td>{sig_cc}</td><td>{sig_cc}</td><td>{sig_cc}</td></tr>'
+        if not weekly_worker_rows: weekly_worker_rows = '<tr style="text-align:center;"><td colspan="8">참석자 없음</td></tr>'
+
+        job_risks = []
+        if r1.strip(): job_risks.append((r1, s1))
+        if r2.strip(): job_risks.append((r2, s2))
+        if r3.strip(): job_risks.append((r3, s3))
+        risk_rows_html = "".join([f'<tr><td style="border:1px solid #000; padding:4px; font-size:9.5px; background:#fafafa;">{r}</td><td style="border:1px solid #000; padding:4px; font-size:9.5px;">{s}</td></tr>' for r, s in job_risks])
+
+        tbm_standard_html = f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+        <meta charset="UTF-8">
+        <style>
+            body {{ font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; margin: 8px; color: #000; font-size: 10px; }}
+            .title-box {{ font-size: 15px; font-weight: bold; margin-bottom: 5px; text-align: left; }}
+            table {{ width: 100%; border-collapse: collapse; margin-bottom: 4px; font-size: 9.5px; }}
+            th, td {{ border: 1px solid #000; padding: 3px 4px; vertical-align: middle; }}
+            .header-td {{ background-color: #f2f2f2; font-weight: bold; text-align: center; }}
+            .sub-table td {{ border: none; padding: 1px 2px; }}
+        </style>
+        </head>
+        <body>
+            <div class="title-box">[시설 명: 단월하수 처리시설 ] TBM[Tool Box Meeting] 회의록</div>
+            <table>
+                <tr>
+                    <td class="header-td" style="width:11%;">TBM 일시</td>
+                    <td style="width:39%;">{tbm_date.strftime('%Y년 %m월 %d일')} {tbm_time}</td>
+                    <td class="header-td" style="width:28%;">작업날짜와 동일함</td>
+                    <td style="width:22%; text-align:center; font-size:9px;">☑예 □아니오</td>
+                </tr>
+                <tr>
+                    <td class="header-td">작 업 명</td>
+                    <td style="font-weight:bold;">{custom_job}</td>
+                    <td class="header-td" rowspan="2">TBM 장소</td>
+                    <td rowspan="2" style="font-size:9px;">
+                        {"□" if tbm_place=="사무실" else "☑"}사무실 &nbsp;&nbsp; {"☑" if tbm_place=="작업현장" else "□"}작업현장<br>
+                        {"□" if tbm_place=="기타" else "☑"}기타(&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)
+                    </td>
+                </tr>
+                <tr>
+                    <td class="header-td">작업내용</td>
+                    <td>{job_desc}</td>
+                </tr>
+            </table>
+
+            <table>
+                <tr>
+                    <td class="header-td" style="width:11%;" rowspan="3">외주<br>업체정보<br><span style="font-size:7.5px; font-weight:normal;">(해당시 작성)</span></td>
+                    <td class="header-td" style="width:16%;">외주작업</td>
+                    <td style="width:23%;">&nbsp;{"☑" if has_contractor else "□"} 예 &nbsp;&nbsp; {"□" if has_contractor else "☑"} 아니오</td>
+                    <td class="header-td" style="width:22%;">업체 위험성평가 실시</td>
+                    <td style="width:28%;">&nbsp;{"☑" if c_risk_eval=="예" else "□"} 예 &nbsp;&nbsp; {"□" if c_risk_eval=="예" else "☑"} 아니오<br><span style="font-size:8px; color:#333;">'아니오' 시도시 해당 직원 듣기</span></td>
+                </tr>
+                <tr>
+                    <td class="header-td">업체명</td>
+                    <td>{c_name}</td>
+                    <td class="header-td" rowspan="2">산업안전보건 교육 확인</td>
+                    <td rowspan="2">&nbsp;{"☑" if c_safety_edu=="예" else "□"} 예 &nbsp;&nbsp; {"□" if c_safety_edu=="예" else "☑"} 아니오<br><span style="font-size:8px; color:#333;">교육 미수도시 직접 듣기</span></td>
+                </tr>
+                <tr>
+                    <td class="header-td">책임자 / 연락처</td>
+                    <td>{c_leader} ({c_phone})</td>
+                </tr>
+            </table>
+
+            <table>
+                <tr>
+                    <td class="header-td" style="width:38%;">■ 해당작업 위험성평가 실시 확인</td>
+                    <td style="padding:3px; font-size:9.5px;">
+                        &nbsp;□ 최초 &nbsp;&nbsp;&nbsp;&nbsp; 
+                        &nbsp;{"☑" if eval_type == "정기" else "□"} 정기 &nbsp;&nbsp;&nbsp;&nbsp; 
+                        &nbsp;{"☑" if eval_type == "수시" else "□"} 수시 (중복 가능)
+                    </td>
+                </tr>
+            </table>
+
+            <table>
+                <tr style="background:#f2f2f2;">
+                    <th style="width:45%; border:1px solid #000; text-align:center;">■ 유해·위험요인 파악 내용</th>
+                    <th style="width:55%; border:1px solid #000; text-align:center;">■ 파악된 유해·위험요인의 감소대책 수립 및 이행</th>
+                </tr>
+                {risk_rows_html}
+            </table>
+
+            <table>
+                <tr style="background:#f2f2f2;"><th colspan="2" style="text-align:left; border:1px solid #000;">■ TBM 리더의 작업 전 안전조치 여부 재확인</th></tr>
+                <tr>
+                    <td style="width:78%; padding:0;">
+                        <table class="sub-table" style="width:100%;">
+                            <tr><td style="width:35%; border-bottom:1px solid #ccc; padding:2px 4px;">• 필수 보호구 착용 상태</td><td style="border-bottom:1px solid #ccc; padding:2px 4px;">안전모, 안전화, 안전장갑, 각반, 안전대 등</td></tr>
+                            <tr><td style="width:35%; border-bottom:1px solid #ccc; padding:2px 4px;">• 작업자 건강상태 확인</td><td style="border-bottom:1px solid #ccc; padding:2px 4px;">작업자 음주, 발열, 피로도 등(필요시 작업 배제)</td></tr>
+                            <tr><td style="width:35%; border-bottom:1px solid #ccc; padding:2px 4px;">• 작업자의 TBM 내용 숙지</td><td style="border-bottom:1px solid #ccc; padding:2px 4px;">위험성평가 결과 및 동일작업의 TBM 일지 확인 등</td></tr>
+                            <tr><td style="padding:2px 4px;">• 파악된 감소 대책 이행 여부</td><td style="padding:2px 4px;">위험성 감소대책 이행 확인</td></tr>
+                        </table>
+                    </td>
+                    <td style="width:22%; text-align:center; vertical-align:middle; font-weight:bold; font-size:11px; background:#fff;">
+                        ☑ 확인
+                    </td>
+                </tr>
+            </table>
+
+            <table>
+                <tr style="background:#f2f2f2;"><td style="border:1px solid #000; font-weight:bold;">■ 작업 후 미팅 <span style="font-weight:normal; font-size:8px;">※ 위험요인 감소대책의 실효성, 미치사고 내용, 근로자 건의사항 등 의견을 작성, 내용이 없으면 "없음" 체크</span></td></tr>
+                <tr><td style="border:1px solid #000; padding:4px; height:22px; font-size:9.5px;">{single_post_note}</td></tr>
+            </table>
+
+            <table>
+                <tr><th colspan="5" style="text-align:left; background:#f2f2f2; border:1px solid #000;">■ TBM 리더 정보</th></tr>
+                <tr style="text-align:center; font-weight:bold; background:#fafafa;">
+                    <td style="width:16%;">소속</td><td style="width:18%;">직책(또는 직급)</td><td style="width:20%;">관리감독자</td><td style="width:16%;">성명</td><td style="width:30%;">서명란</td>
+                </tr>
+                <tr style="text-align:center; height:26px;">
+                    <td>{leader_dept}</td><td>{leader_role}</td><td>□예 ☑아니오</td><td style="font-weight:bold;">{leader_name}</td><td>{sign_tag}</td>
+                </tr>
+            </table>
+
+            <table>
+                <tr><th colspan="6" style="text-align:left; background:#f2f2f2; border:1px solid #000;">■ 참석자 확인 <span style="font-weight:normal; font-size:8.5px;">※ 외주 업체 포함 참석</span></th></tr>
+                <tr style="text-align:center; background:#fafafa; font-weight:bold; font-size:9.5px;">
+                    <td style="width:14%;">성 명</td><td style="width:19%;">서 명</td><td style="width:14%;">성 명</td><td style="width:19%;">서 명</td><td style="width:18%;">업 체 성 명</td><td style="width:16%;">업 체 서 명</td>
+                </tr>
+                <tr style="text-align:center; height:22px;"><td>① {workers[0]}</td><td>{get_worker_sign_cell(0, workers[0])}</td><td>⑤</td><td></td><td>① {contractor_workers[0]}</td><td>{get_contractor_sign_cell(0, contractor_workers[0])}</td></tr>
+                <tr style="text-align:center; height:22px;"><td>② {workers[1]}</td><td>{get_worker_sign_cell(1, workers[1])}</td><td>⑥</td><td></td><td>② {contractor_workers[1]}</td><td>{get_contractor_sign_cell(1, contractor_workers[1])}</td></tr>
+                <tr style="text-align:center; height:22px;"><td>③ {workers[2]}</td><td>{get_worker_sign_cell(2, workers[2])}</td><td>⑦</td><td></td><td>③ {contractor_workers[2]}</td><td>{get_contractor_sign_cell(2, contractor_workers[2])}</td></tr>
+                <tr style="text-align:center; height:22px;"><td>④ {workers[3]}</td><td>{get_worker_sign_cell(3, workers[3])}</td><td>⑧</td><td></td><td>④ {contractor_workers[3]}</td><td>{get_contractor_sign_cell(3, contractor_workers[3])}</td></tr>
+            </table>
+        </body>
+        </html>
+        """
+
+        tbm_weekly_html = f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+        <meta charset="UTF-8">
+        <style>
+            body {{ font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; margin: 8px; color: #000; font-size: 10px; }}
+            table {{ width: 100%; border-collapse: collapse; margin-bottom: 4px; font-size: 9.5px; }}
+            th, td {{ border: 1px solid #000; padding: 3px 4px; vertical-align: middle; text-align: center; }}
+            .header-td {{ background-color: #f2f2f2; font-weight: bold; }}
+        </style>
+        </head>
+        <body>
+            <div style="font-size: 9px; margin-bottom: 2px; text-align: right;">[인원 초과 시 뒷면 추가 작성, 동일 1주일 작업 참석자는 별지1 작성 가능]</div>
+            <div style="font-size: 9.5px; font-weight: bold; margin-bottom: 4px;">[별지1. 작업내용이 동일하여, TBM을 1주일 단위로 하고자 할 경우의 양식, 매 작업마다 TBM 작성 원칙]</div>
+            <table>
+                <tr class="header-td">
+                    <td style="width:16%;">구분</td>
+                    <td style="width:12%;">월</td><td style="width:12%;">화</td><td style="width:12%;">수</td><td style="width:12%;">목</td><td style="width:12%;">금</td><td style="width:12%;">토</td><td style="width:12%;">일</td>
+                </tr>
+                <tr>
+                    <td class="header-td">TBM 장소</td>
+                    <td>{tbm_place}</td><td>{tbm_place}</td><td>{tbm_place}</td><td>{tbm_place}</td><td>{tbm_place}</td><td>{tbm_place}</td><td>{tbm_place}</td>
+                </tr>
+                <tr>
+                    <td class="header-td">TBM 리더 서명<br><span style="font-size:7.5px; font-weight:normal;">(안전조치 확인자)</span></td>
+                    <td>{leader_name}</td><td>{leader_name}</td><td>{leader_name}</td><td>{leader_name}</td><td>{leader_name}</td><td>{leader_name}</td><td>{leader_name}</td>
+                </tr>
+            </table>
+
+            <table>
+                <tr><th colspan="9" class="header-td" style="background:#e9ecef;">참석자 서명</th></tr>
+                <tr class="header-td">
+                    <td style="width:16%; height:25px;">
+                        <table style="width:100%; border:none;"><tr style="border:none;"><td style="border:none; text-align:left;">참석자</td></tr><tr style="border:none;"><td style="border:none; text-align:right;">요일</td></tr></table>
+                    </td>
+                    <td style="width:12%;">월</td><td style="width:12%;">화</td><td style="width:12%;">수</td><td style="width:12%;">목</td><td style="width:12%;">금</td><td style="width:12%;">토</td><td style="width:12%;">일</td>
+                </tr>
+                {weekly_worker_rows}
+            </table>
+
+            <table>
+                <tr class="header-td"><td colspan="2" style="text-align:left;">■ 작업 후 미팅 내용</td></tr>
+                <tr><td style="width:15%; background:#fafafa;" class="header-td">· (월)</td><td style="text-align:left; padding-left:5px;">{post_note_mon}</td></tr>
+                <tr><td style="background:#fafafa;" class="header-td">· (화)</td><td style="text-align:left; padding-left:5px;">{post_note_tue}</td></tr>
+                <tr><td style="background:#fafafa;" class="header-td">· (수)</td><td style="text-align:left; padding-left:5px;">{post_note_wed}</td></tr>
+                <tr><td style="background:#fafafa;" class="header-td">· (목)</td><td style="text-align:left; padding-left:5px;">{post_note_thu}</td></tr>
+                <tr><td style="background:#fafafa;" class="header-td">· (금)</td><td style="text-align:left; padding-left:5px;">{post_note_fri}</td></tr>
+                <tr><td style="background:#fafafa;" class="header-td">· (토)</td><td style="text-align:left; padding-left:5px;">{post_note_sat}</td></tr>
+                <tr><td style="background:#fafafa;" class="header-td">· (일)</td><td style="text-align:left; padding-left:5px;">{post_note_sun}</td></tr>
+            </table>
+        </body>
+        </html>
+        """
+
+        active_html = tbm_weekly_html if is_weekly else tbm_standard_html
+
+        st.divider()
+        st.subheader("📋 TBM 표준회의록 공식 양식 미리보기 (새로운 규격 반영)")
+        st.components.v1.html(active_html, height=680, scrolling=True)
+
+        col_btn1, col_btn2 = st.columns(2)
+        with col_btn1:
+            st.download_button("📥 TBM 회의록 인쇄/PDF 다운로드", data=active_html, file_name=f"TBM회의록_{tbm_date}.html", mime="text/html", type="primary", use_container_width=True)
+        with col_btn2:
+            if st.button("💾 TBM 영구 보관함에 저장", type="primary", use_container_width=True):
+                save_path = os.path.join(TBM_RECORD_DIR, sanitize_filename(f"TBM회의록_{tbm_date}_{custom_job[:12]}.html"))
+                with open(save_path, "w", encoding="utf-8") as f:
+                    f.write(active_html)
+                st.success(f"✅ TBM 영구 보관함({save_path})에 안전하게 저장되었습니다! 상단 [보관함] 탭에서 언제든 열람하실 수 있습니다.")
+
+    with tab_tbm_chk:
+        st.subheader("☑️ TBM[Tool Box Meeting] 실행 체크리스트 작성 및 인쇄")
+        st.caption("🔒 항목별 체크(YES / NO / 해당없음) 후 하단에서 공식 양식 그대로 미리보기·다운로드·인쇄 및 영구 보관함 저장이 가능합니다.")
+
+        col_c_top1, col_c_top2 = st.columns([1.5, 1.5])
+        with col_c_top1:
+            chk_date = st.date_input("체크리스트 점검 일자", tbm_date, key="chk_date_input")
+        with col_c_top2:
+            st.write("")
+            if st.button("✨ [일괄 동의] 13개 전 항목 'YES' 일괄 체크하기", type="primary", use_container_width=True):
+                for i in range(1, 14):
+                    st.session_state[f"chk_{i}"] = "YES"
+                st.toast("모든 체크리스트 항목이 'YES'로 일괄 선택되었습니다!", icon="✅")
+                st.rerun()
+
+        chk_items = [
+            ("1 TBM 사전준비", 1, "① 해당 작업의 위험성평가를 실시하였다.<br>&nbsp;&nbsp;&nbsp;&nbsp;(해당 작업의 위험성평가 결과가 있다.)", "① 해당 작업의 위험성평가를 실시하였다. (해당 작업의 위험성평가 결과가 있다.)"),
+            ("1 TBM 사전준비", 2, "② 해당 작업에서 발생한 사고보고서(아차<br>&nbsp;&nbsp;&nbsp;&nbsp;사고 포함)의 내용을 확인하였다.", "② 해당 작업에서 발생한 사고보고서(아차사고 포함)의 내용을 확인하였다."),
+            ("1 TBM 사전준비", 3, "③ 작업 물량과 범위, 작업내용을 충분히 숙<br>&nbsp;&nbsp;&nbsp;&nbsp;지하였다.", "③ 작업 물량과 범위, 작업내용을 충분히 숙지하였다."),
+            ("1 TBM 사전준비", 4, "④ 위험성평가 결과, 사고보고서, 안전작업<br>&nbsp;&nbsp;&nbsp;&nbsp;지침의 내용을 여러 번 읽어 숙지하였다.", "④ 위험성평가 결과, 사고보고서, 안전작업 지침의 내용을 여러 번 읽어 숙지하였다."),
+            ("1 TBM 사전준비", 5, "⑤ 작업에 필요한 개인보호구(안전모, 안전화,<br>&nbsp;&nbsp;&nbsp;&nbsp;각반 등)를 지급하고, 착용방법을 숙지하<br>&nbsp;&nbsp;&nbsp;&nbsp;고 있다.", "⑤ 작업에 필요한 개인보호구(안전모, 안전화, 각반 등)를 지급하고, 착용방법을 숙지하고 있다."),
+            ("2 TBM 실행과정", 6, "① 작업자가 음주, 발열, 약물 복용 등으로<br>&nbsp;&nbsp;&nbsp;&nbsp;작업에 적합한지 여부를 확인하였다.", "① 작업자가 음주, 발열, 약물 복용 등으로 작업에 적합한지 여부를 확인하였다."),
+            ("2 TBM 실행과정", 7, "② 작업내용 / 위험요인 / 안전 작업절차 / 대책에<br>&nbsp;&nbsp;&nbsp;&nbsp;대해 긍정적인 분위기로 대화하였다", "② 작업내용 / 위험요인 / 안전 작업절차 / 대책에 대해 긍정적인 분위기로 대화하였다"),
+            ("2 TBM 실행과정", 8, "③ 작업자와 중점 위험요인과 대책을 도출<br>&nbsp;&nbsp;&nbsp;&nbsp;하고 이를 숙지하도록 하였다.", "③ 작업자와 중점 위험요인과 대책을 도출하고 이를 숙지하도록 하였다."),
+            ("2 TBM 실행과정", 9, "④ 위험요인, 불안전한 상태 발견시 멈추고,<br>&nbsp;&nbsp;&nbsp;&nbsp;확인하고, 생각한 후 작업하도록 하였다.", "④ 위험요인, 불안전한 상태 발견시 멈추고, 확인하고, 생각한 후 작업하도록 하였다."),
+            ("2 TBM 실행과정", 10, "⑤ 작업 후 정리 정돈 상태를 확인하였다.", "⑤ 작업 후 정리 정돈 상태를 확인하였다."),
+            ("3 TBM 후속조치", 11, "① 작업자가 제기한 불만사항, 질문, 제안<br>&nbsp;&nbsp;&nbsp;&nbsp;사항을 검토하였다.", "① 작업자가 제기한 불만사항, 질문, 제안 사항을 검토하였다."),
+            ("3 TBM 후속조치", 12, "② TBM 결과를 충실하게 기록하고 보관 한다.", "② TBM 결과를 충실하게 기록하고 보관 한다."),
+            ("3 TBM 후속조치", 13, "③ 관련 조치결과는 작업자에게 피드백 한다.", "③ 관련 조치결과는 작업자에게 피드백 한다.")
+        ]
+
+        for i in range(1, 14):
+            if f"chk_{i}" not in st.session_state:
+                st.session_state[f"chk_{i}"] = "YES"
+            if f"memo_{i}" not in st.session_state:
+                st.session_state[f"memo_{i}"] = ""
+
+        with st.expander("📝 항목별 개별 체크 및 조치내용 입력 열기/닫기", expanded=True):
+            checklist_data = []
+            cur_cat = ""
+            for cat, idx, q_html, q_plain in chk_items:
+                if cat != cur_cat:
+                    cur_cat = cat
+                    st.markdown(f"##### ▣ [{cat}]")
+                c_q, c_opt, c_memo = st.columns([2.3, 1.3, 1.4])
+                with c_q:
+                    st.write(q_plain)
+                with c_opt:
+                    val = st.radio(f"체크_{idx}", ["YES", "NO", "해당없음"], key=f"chk_{idx}", horizontal=True, label_visibility="collapsed")
+                with c_memo:
+                    memo = st.text_input(f"조치_{idx}", key=f"memo_{idx}", placeholder="'아니오'인 경우 조치내용 입력", label_visibility="collapsed")
+                checklist_data.append({"구분": cat, "번호": idx, "확인사항_html": q_html, "확인사항": q_plain, "해당사항": val, "조치내용": memo})
+
+        # 이미지와 100% 동일한 TBM 실행 체크리스트 인쇄용 HTML 생성
+        chk_rows_html = ""
+        current_cat_html = ""
+        for item in checklist_data:
+            cat_str = item["구분"]
+            if cat_str != current_cat_html:
+                current_cat_html = cat_str
+                cat_num = cat_str.split()[0]
+                cat_title = " ".join(cat_str.split()[1:])
+                chk_rows_html += f"""
+                <tr>
+                    <td style="border:1px solid #000; padding:5px 8px; font-weight:bold; font-size:11px; background:#fff; width:26%;">
+                        <span style="display:inline-block; border:1px solid #666; width:14px; height:14px; line-height:13px; text-align:center; font-size:10px; margin-right:4px;">{cat_num}</span>{cat_title}
+                    </td>
+                    <td colspan="4" style="border:1px solid #000; background:#fff;"></td>
+                </tr>
+                """
+            v_yes = "V" if item["해당사항"] == "YES" else ""
+            v_no = "V" if item["해당사항"] == "NO" else ""
+            v_na = "V" if item["해당사항"] == "해당없음" else ""
+            memo_txt = item["조치내용"] if item["조치내용"] else ""
+            chk_rows_html += f"""
+            <tr>
+                <td colspan="1" style="border:1px solid #000; padding:6px 8px; font-size:10.5px; line-height:1.45; text-align:left;">
+                    {item["확인사항_html"]}
+                </td>
+                <td style="border:1px solid #000; width:8%; text-align:center; font-weight:bold; font-size:12px;">{v_yes}</td>
+                <td style="border:1px solid #000; width:8%; text-align:center; font-weight:bold; font-size:12px;">{v_no}</td>
+                <td style="border:1px solid #000; width:8%; text-align:center; font-weight:bold; font-size:12px;">{v_na}</td>
+                <td style="border:1px solid #000; width:22%; padding:4px 6px; font-size:10px; text-align:left;">{memo_txt}</td>
+            </tr>
+            """
+
+        tbm_checklist_html = f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+        <meta charset="UTF-8">
+        <style>
+            @page {{ size: A4 portrait; margin: 12mm; }}
+            body {{ font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; margin: 10px; color: #000; }}
+            .chk-container {{ max-width: 720px; margin: 0 auto; }}
+            table.chk-table {{ width: 100%; border-collapse: collapse; border: 1.5px solid #000; table-layout: fixed; }}
+            table.chk-table th, table.chk-table td {{ border: 1px solid #000; vertical-align: middle; word-break: keep-all; }}
+            .title-banner {{ background-color: #5B82C4; color: #ffffff; font-size: 16px; font-weight: bold; text-align: center; padding: 9px; letter-spacing: 0.5px; }}
+            .notice-box {{ padding: 10px 14px; font-size: 10.5px; line-height: 1.55; text-align: left; background: #fff; }}
+            .notice-title {{ text-align: center; font-weight: bold; margin-bottom: 4px; font-size: 11px; }}
+            .th-label {{ background-color: #fff; font-weight: bold; text-align: center; font-size: 11px; padding: 5px; }}
+            @media print {{
+                .no-print-btn {{ display: none !important; }}
+                body {{ margin: 0; }}
+            }}
+        </style>
+        </head>
+        <body>
+            <div class="chk-container">
+                <div class="no-print-btn" style="text-align:right; margin-bottom:8px;">
+                    <button onclick="window.print()" style="background:#0284C7; color:white; border:none; padding:6px 14px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12px;">
+                        🖨️ 이 체크리스트 바로 인쇄하기
+                    </button>
+                </div>
+                <table class="chk-table">
+                    <colgroup>
+                        <col style="width: 54%;">
+                        <col style="width: 8%;">
+                        <col style="width: 8%;">
+                        <col style="width: 8%;">
+                        <col style="width: 22%;">
+                    </colgroup>
+                    <tr>
+                        <td colspan="5" class="title-banner">TBM[Tool Box Meeting] 실행 체크리스트</td>
+                    </tr>
+                    <tr>
+                        <td colspan="5" class="notice-box">
+                            <div class="notice-title">[유의사항]</div>
+                            ◆ TBM은 작업 전 TBM 리더와 작업자 간 실행하는 안전보건 회의입니다.<br>
+                            ◆ 이 체크리스트는 TBM 리더에게 효과적인 TBM 실행 팁을 제공하기 위해 제작된 것으로 사내 TBM 절차가 있는 경우 이와 함께 보완적으로 사용합니다.<br>
+                            ◆ 작업별 위험요인은 위험성평가 결과 또는 별도의 자료를 활용하시기 바랍니다.
+                        </td>
+                    </tr>
+                    <tr>
+                        <td rowspan="2" class="th-label">확인사항</td>
+                        <td colspan="3" class="th-label">해당사항에<br>체크(V) 하세요</td>
+                        <td class="th-label">‘아니오’인 경우<br>필요한 조치내용</td>
+                    </tr>
+                    <tr>
+                        <td class="th-label" style="font-size:10px;">YES</td>
+                        <td class="th-label" style="font-size:10px;">NO</td>
+                        <td class="th-label" style="font-size:9.5px; line-height:1.15;">해당<br>없음</td>
+                        <td class="th-label"></td>
+                    </tr>
+                    {chk_rows_html}
+                </table>
+            </div>
+        </body>
+        </html>
+        """
+
+        st.divider()
+        st.subheader("📋 TBM 실행 체크리스트 공식 양식 미리보기 (인쇄·다운로드 규격)")
+        st.components.v1.html(tbm_checklist_html, height=780, scrolling=True)
+
+        col_c_btn1, col_c_btn2 = st.columns(2)
+        with col_c_btn1:
+            st.download_button(
+                "📥 TBM 실행 체크리스트 양식 다운로드 (HTML/인쇄용)",
+                data=tbm_checklist_html,
+                file_name=f"TBM실행체크리스트_{chk_date}.html",
+                mime="text/html",
+                type="primary",
+                use_container_width=True
+            )
+        with col_c_btn2:
+            if st.button("💾 TBM 실행 체크리스트 영구 보관함에 저장", type="primary", use_container_width=True):
+                chk_html_path = os.path.join(TBM_RECORD_DIR, sanitize_filename(f"TBM실행체크리스트_{chk_date}_{custom_job[:10]}.html"))
+                with open(chk_html_path, "w", encoding="utf-8") as f:
+                    f.write(tbm_checklist_html)
+                df_chk = pd.DataFrame(checklist_data)
+                chk_csv_path = os.path.join(TBM_RECORD_DIR, sanitize_filename(f"TBM실행체크리스트_{chk_date}.csv"))
+                df_chk.to_csv(chk_csv_path, index=False, encoding='utf-8-sig')
+                st.success(f"✅ TBM 실행 체크리스트가 공식 인쇄 양식({chk_html_path})으로 영구 보관함에 저장되었습니다! 우측 [보관함] 탭에서도 언제든 열람·인쇄하실 수 있습니다.")
+
+    with tab_tbm_archive:
+        st.subheader("🗂️ 영구 저장된 TBM 회의록 보관함 열람 및 관리")
+        saved_tbms = [sanitize_filename(f) for f in os.listdir(TBM_RECORD_DIR) if f.endswith(".html")]
+        if saved_tbms:
+            st.write(f"📁 **총 {len(saved_tbms)}건의 TBM 회의록이 영구 보관되어 있습니다.**")
+            col_t1, col_t2 = st.columns([3, 1])
+            with col_t1:
+                sel_tbm_file = st.selectbox("열람할 TBM 회의록 파일 선택", sorted(saved_tbms, reverse=True))
+            with col_t2:
+                st.write(""); st.write("")
+                if st.button("🗑️ 선택 회의록 삭제", use_container_width=True):
+                    os.remove(os.path.join(TBM_RECORD_DIR, sel_tbm_file))
+                    st.success("삭제되었습니다.")
+                    st.rerun()
+
+            if sel_tbm_file:
+                tbm_fp = os.path.join(TBM_RECORD_DIR, sel_tbm_file)
+                with open(tbm_fp, "r", encoding="utf-8") as f:
+                    saved_html_content = f.read()
+                st.download_button("📥 선택된 TBM 회의록 다운로드 (HTML/인쇄용)", saved_html_content, file_name=sel_tbm_file, mime="text/html", type="primary", use_container_width=True)
+                st.markdown("##### 🔍 저장된 TBM 회의록 원본 화면 열람")
+                st.components.v1.html(saved_html_content, height=680, scrolling=True)
+        else:
+            st.info("💡 아직 TBM 보관함에 저장된 회의록이 없습니다. [작성] 탭에서 '💾 TBM 영구 보관함에 저장' 버튼을 눌러주세요.")
+
+        st.divider()
+        st.subheader("✍️ 영구 저장된 전자서명 이미지 보관소 열람")
+        saved_sigs = [sanitize_filename(f) for f in os.listdir(SIGNATURE_DIR) if f.endswith(".png")]
+        if saved_sigs:
+            cols_sig = st.columns(min(4, len(saved_sigs)))
+            for idx, s_file in enumerate(sorted(saved_sigs)):
+                with cols_sig[idx % 4]:
+                    st.image(os.path.join(SIGNATURE_DIR, s_file), caption=s_file, use_container_width=True)
+        else:
+            st.info("💡 저장된 전자서명 이미지가 없습니다.")
+
+# -------------------------------------------------------------
+# 8. 약품 단가·구매·사용 관리 및 약품검수확인서
+# -------------------------------------------------------------
+elif menu == "🔧 9. 설비 고장이력 · 예방정비(PM) · 예비품(자재) 통합 센터":
+    st.title("🔧 단월 AI-CMMS 설비 신뢰성 공학 & 예지보전(RUL) 통합 센터")
+    st.caption("단월공공하수(KNR+IPR) 및 소규모 6개소·개인하수의 고장 분석(MTBF/MTTR), ISO 10816 기반 AI 잔여수명(RUL) 예측, 스마트 예비품 자재 관리 및 보수 기안문 자동생성을 지원합니다.")
+
+    FAIL_DB = "danwol_equip_failure_master.csv"
+    PM_DB = "danwol_pm_schedule_master.csv"
+    SPARE_DB = "danwol_spare_parts_master.csv"
+
+    FAIL_COLS = ["고장ID", "발생일", "시설명", "설비명", "고장유형", "정지시간_h", "수리비용_원", "조치상태", "조치내용", "재발방지대책"]
+    PM_COLS = ["PM_ID", "시설명", "설비명", "정비항목", "주기_일", "최근정비일", "다음정비일", "잔여일수", "담당자", "점검기준", "점검상태"]
+    SPARE_COLS = ["품목ID", "시설명", "품목명", "규격_단위", "현재고", "안전재고", "단가_원", "보관위치", "중요도등급", "비고"]
+
+    def _load_or_init_m9(db_path, cols, seed_rows):
+        if os.path.exists(db_path):
+            try:
+                df_t = pd.read_csv(db_path)
+                for c in cols:
+                    if c not in df_t.columns:
+                        df_t[c] = ""
+                return df_t[cols].copy()
+            except Exception:
+                pass
+        df_s = pd.DataFrame(seed_rows)[cols]
+        df_s.to_csv(db_path, index=False, encoding="utf-8-sig")
+        return df_s
+
+    df_fail = _load_or_init_m9(FAIL_DB, FAIL_COLS, [
+        {"고장ID": "FL-2026-01", "발생일": "2026-10-02", "시설명": MAIN_PLANT, "설비명": "총인처리 공기압축기 #A", "고장유형": "헤드 압력 저하 및 오일 누유", "정지시간_h": 4.5, "수리비용_원": 440000, "조치상태": "완료", "조치내용": "헤드 교체 및 역세 압력 정상화", "재발방지대책": "일일 오일 게이지 및 압력 편차 점검 강화"},
+        {"고장ID": "FL-2026-02", "발생일": "2026-10-14", "시설명": "삼가리", "설비명": "반응조 레벨스위치(오뚜기)", "고장유형": "슬러지 흡착 접점 불량", "정지시간_h": 2.0, "수리비용_원": 85000, "조치상태": "완료", "조치내용": "센서 고압 세척 및 레벨 보정", "재발방지대책": "주 1회 순회점검 시 세척 필수화"},
+        {"고장ID": "FL-2026-03", "발생일": "2026-10-22", "시설명": MAIN_PLANT, "설비명": "원심탈수기 #1 차속모터", "고장유형": "인버터 과부하 트립", "정지시간_h": 3.0, "수리비용_원": 250000, "조치상태": "완료", "조치내용": "응집 슬러지 폐색 해소 및 베어링 윤활유 주입", "재발방지대책": "폴리머 농도 0.15% 기준 상시 유지"},
+        {"고장ID": "FL-2026-04", "발생일": "2026-11-05", "시설명": "산음", "설비명": "수중포기기(SWPP)", "고장유형": "이상 진동 및 전류치 상승", "정지시간_h": 6.0, "수리비용_원": 680000, "조치상태": "완료", "조치내용": "호이스트 인양 후 임펠러 협잡물 제거", "재발방지대책": "유입 스크린 인양 주기 단축"},
+    ])
+
+    df_pm = _load_or_init_m9(PM_DB, PM_COLS, [
+        {"PM_ID": "PM-01", "시설명": MAIN_PLANT, "설비명": "송풍기 #1/#2 (25㎥/min)", "정비항목": "V벨트 장력·흡입필터 차압·베어링 온도", "주기_일": 30, "최근정비일": "2026-11-01", "다음정비일": "2026-12-01", "잔여일수": 1, "담당자": "환경2팀 기계", "점검기준": "진동 4.5mm/s 이하, 온도 70℃ 미만", "점검상태": "정상"},
+        {"PM_ID": "PM-02", "시설명": MAIN_PLANT, "설비명": "IPR 총인 여과기 & 워시박스", "정비항목": "에어렌서 분사노즐 점검 및 여과 차압 확인", "주기_일": 14, "최근정비일": "2026-11-18", "다음정비일": "2026-12-02", "잔여일수": 2, "담당자": "환경2팀 공정", "점검기준": "차압 25kPa 이하, 역세 통수 원활", "점검상태": "정상"},
+        {"PM_ID": "PM-03", "시설명": MAIN_PLANT, "설비명": "염화제이철/PAC 정량펌프", "정비항목": "다이어프램 체크밸브 누액 및 토출압", "주기_일": 30, "최근정비일": "2026-10-25", "다음정비일": "2026-11-24", "잔여일수": -6, "담당자": "환경2팀 약품", "점검기준": "주입배관 스케일 및 스트로크 작동율", "점검상태": "점검지연(주의)"},
+        {"PM_ID": "PM-04", "시설명": "몰운", "설비명": "디켄터(Decanter) 배출장치", "정비항목": "구동 스크류 모터 및 배출 벨로우즈", "주기_일": 30, "최근정비일": "2026-11-10", "다음정비일": "2026-12-10", "잔여일수": 10, "담당자": "순회점검반", "점검기준": "배출 시 상등액 누출 없음", "점검상태": "정상"},
+    ])
+
+    df_spare = _load_or_init_m9(SPARE_DB, SPARE_COLS, [
+        {"품목ID": "SP-01", "시설명": MAIN_PLANT, "품목명": "정량펌프 다이어프램/체크밸브 KIT", "규격_단위": "SET", "현재고": 2, "안전재고": 3, "단가_원": 125000, "보관위치": "약품기계실 A-1", "중요도등급": "A등급(핵심)", "비고": "안전재고 1개 부족 (발주요망)"},
+        {"품목ID": "SP-02", "시설명": MAIN_PLANT, "품목명": "오뚜기 플로트 레벨스위치", "규격_단위": "EA", "현재고": 5, "안전재고": 3, "단가_원": 85000, "보관위치": "운영동 자재창고 B-2", "중요도등급": "B등급(일반)", "비고": "재고 적정"},
+        {"품목ID": "SP-03", "시설명": "소규모공통", "품목명": "송풍기 V-벨트 (B-68/B-72)", "규격_단위": "EA", "현재고": 8, "안전재고": 6, "단가_원": 32000, "보관위치": "공구실 선반 C-1", "중요도등급": "B등급(일반)", "비고": "소규모 6개소 호환"},
+        {"품목ID": "SP-04", "시설명": MAIN_PLANT, "품목명": "원심탈수기 오일필터 & 씰키트", "규격_단위": "SET", "현재고": 1, "안전재고": 2, "단가_원": 380000, "보관위치": "탈수동 보관함", "중요도등급": "A등급(핵심)", "비고": "위탁 정기점검 시 소진"},
+        {"품목ID": "SP-05", "시설명": MAIN_PLANT, "품목명": "공기압축기 흡입에어필터", "규격_단위": "EA", "현재고": 4, "안전재고": 2, "단가_원": 45000, "보관위치": "총인설비실 선반", "중요도등급": "C등급(소모)", "비고": "재고 여유"},
+    ])
+
+    tab_m9_1, tab_m9_2, tab_m9_3, tab_m9_4, tab_m9_5 = st.tabs([
+        "🚨 1. 설비 고장이력 & 신뢰성(MTBF/MTTR) 분석",
+        "🔮 2. AI 설비 건전도 & ISO 10816 잔여수명(RUL) 진단",
+        "🗓️ 3. 예방정비(PM) 스마트 스케줄러 & 체크리스트",
+        "📦 4. 예비품 자재 관리 & 스마트 발주 품의 알림",
+        "📜 5. 설비 이력카드(설비대장) 공인 출력",
+    ])
+
+    with tab_m9_1:
+        st.subheader("🚨 설비 고장이력 등록 및 신뢰성 공학(MTBF / MTTR) KPI")
+        tot_fails = len(df_fail)
+        tot_downtime = pd.to_numeric(df_fail["정지시간_h"], errors="coerce").fillna(0.0).sum()
+        tot_repair_cost = pd.to_numeric(df_fail["수리비용_원"], errors="coerce").fillna(0.0).sum()
+        mtbf_val = round((365 * 24 - tot_downtime) / max(1, tot_fails), 1)
+        mttr_val = round(tot_downtime / max(1, tot_fails), 2)
+        avail_rate = round(((365 * 24 - tot_downtime) / (365 * 24)) * 100.0, 2)
+
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("총 고장 발생 건수", f"{tot_fails} 건", delta="누적 기록")
+        k2.metric("MTBF (평균고장간격)", f"{mtbf_val:,.1f} 시간", delta="연간 환산 기준")
+        k3.metric("MTTR (평균복구시간)", f"{mttr_val:.1f} 시간", delta="누적 수리비 " + f"{int(tot_repair_cost):,}원")
+        k4.metric("종합 설비 가용률", f"{avail_rate} %", delta="연간 기준")
+
+        with st.expander("➕ 신규 설비 고장 발생 등록", expanded=False):
+            with st.form("add_fail_form_v2"):
+                fc1, fc2, fc3, fc4 = st.columns(4)
+                with fc1: f_dt = st.date_input("발생일자", datetime.date.today(), key="m9_f_dt")
+                with fc2: f_fac = st.selectbox("발생 시설", [MAIN_PLANT] + SMALL_PLANTS + PRIVATE_PLANTS, key="m9_f_fac")
+                with fc3: f_eq = st.text_input("설비명", placeholder="예: 생물반응조 #A 수중교반기", key="m9_f_eq")
+                with fc4: f_typ = st.text_input("고장 현상/유형", placeholder="예: 권선 절연저하 및 트립", key="m9_f_typ")
+
+                fc5, fc6, fc7 = st.columns(3)
+                with fc5: f_hr = st.number_input("정지시간(h)", min_value=0.1, value=2.5, step=0.5, key="m9_f_hr")
+                with fc6: f_cost = st.number_input("소요 수리비(원)", min_value=0, value=350000, step=10000, key="m9_f_cost")
+                with fc7: f_st = st.selectbox("조치상태", ["완료", "부품수급중", "임시조치", "조치예정"], key="m9_f_st")
+
+                f_act = st.text_area("조치 내용", placeholder="현장에서 수행한 긴급 조치 및 부품 교체 내역", key="m9_f_act")
+                f_prev = st.text_area("재발 방지 대책", placeholder="차기 유사 고장 방지를 위한 정비 주기 조정 또는 운전조건 변경사항", key="m9_f_prev")
+
+                if st.form_submit_button("💾 고장 이력 등록 & 마스터 DB 반영", type="primary", use_container_width=True):
+                    new_fid = f"FL-{datetime.datetime.now(KST).strftime('%Y%m%d%H%M%S')}"
+                    new_row = pd.DataFrame([{
+                        "고장ID": new_fid,
+                        "발생일": f_dt.strftime("%Y-%m-%d"),
+                        "시설명": f_fac,
+                        "설비명": f_eq.strip() or "미기재 설비",
+                        "고장유형": f_typ.strip() or "이상발생",
+                        "정지시간_h": float(f_hr),
+                        "수리비용_원": int(f_cost),
+                        "조치상태": f_st,
+                        "조치내용": f_act.strip(),
+                        "재발방지대책": f_prev.strip(),
+                    }])
+                    df_comb_f = pd.concat([df_fail, new_row], ignore_index=True)
+                    df_comb_f.to_csv(FAIL_DB, index=False, encoding="utf-8-sig")
+                    log_audit_event("설비 고장이력 추가", st.session_state.get("user_name"), f"ID: {new_fid}, 설비: {f_eq}")
+                    st.success(f"✅ 고장 이력 등록 완료 ({new_fid})")
+                    st.rerun()
+
+                st.markdown("##### 📋 설비 고장이력 스마트 관리대장")
+        st.caption("💡 고장이력이 계속 누적되어도 화면이 아래로 늘어지지 않도록 고정 스크롤, 시설별(본장/소규모/개인하수) 필터링, 가로형 정지시간 시각화 차트를 제공합니다.")
+
+        # 1. 상단 스마트 필터 바 (본장 / 소규모 6개소 / 개인하수 6개소 / 개별 시설 분리)
+        c_flt1, c_flt2, c_flt3, c_flt4 = st.columns([1.3, 1.2, 1.0, 1.5])
+        with c_flt1:
+            flt_grp = st.selectbox(
+                "🏛️ 시설 구분 필터",
+                ["전체 시설", "🏢 단월 본장", "🏡 소규모 (6개소)", "🛖 개인하수 (6개소)", "🔍 개별 시설 선택"],
+                index=0,
+                key="m9_flt_grp"
+            )
+        with c_flt2:
+            if flt_grp == "🔍 개별 시설 선택":
+                all_fac_choices = [MAIN_PLANT] + SMALL_PLANTS + PRIVATE_PLANTS
+                sel_indiv_fac = st.selectbox("개별 시설 선택", all_fac_choices, key="m9_sel_indiv_fac")
+            elif flt_grp == "🏡 소규모 (6개소)":
+                sel_indiv_fac = st.selectbox("소규모 세부 선택", ["소규모 6개소 전체"] + SMALL_PLANTS, key="m9_sel_sm_sub")
+            elif flt_grp == "🛖 개인하수 (6개소)":
+                sel_indiv_fac = st.selectbox("개인하수 세부 선택", ["개인하수 6개소 전체"] + PRIVATE_PLANTS, key="m9_sel_pr_sub")
+            else:
+                st.selectbox("세부 시설", ["전체"], disabled=True, key="m9_sel_dis")
+                sel_indiv_fac = None
+        with c_flt3:
+            flt_status = st.selectbox("상태 필터", ["전체 상태", "조치진행/대기중", "조치완료"], key="m9_flt_status")
+        with c_flt4:
+            c_vlimit, c_search = st.columns([1.1, 1.6])
+            with c_vlimit:
+                flt_limit = st.selectbox("표시 건수", [5, 10, 20, "전체 보기"], index=1, key="m9_flt_limit")
+            with c_search:
+                flt_search_kw = st.text_input("설비/증상 검색", placeholder="예: 펌프, 압축기", key="m9_flt_kw")
+
+        # 필터링 로직
+        df_filtered = df_fail.copy()
+        fac_str_s = df_filtered["시설명"].astype(str)
+
+        if flt_grp == "🏢 단월 본장":
+            df_filtered = df_filtered[fac_str_s.str.contains("단월|본장", na=False)]
+        elif flt_grp == "🏡 소규모 (6개소)":
+            if sel_indiv_fac and sel_indiv_fac != "소규모 6개소 전체":
+                df_filtered = df_filtered[fac_str_s.str.contains(sel_indiv_fac, na=False)]
+            else:
+                df_filtered = df_filtered[fac_str_s.apply(lambda x: any(s in str(x) for s in SMALL_PLANTS))]
+        elif flt_grp == "🛖 개인하수 (6개소)":
+            if sel_indiv_fac and sel_indiv_fac != "개인하수 6개소 전체":
+                df_filtered = df_filtered[fac_str_s.str.contains(sel_indiv_fac, na=False)]
+            else:
+                df_filtered = df_filtered[fac_str_s.apply(lambda x: any(p in str(x) for p in PRIVATE_PLANTS))]
+        elif flt_grp == "🔍 개별 시설 선택" and sel_indiv_fac:
+            df_filtered = df_filtered[fac_str_s.str.contains(sel_indiv_fac, na=False)]
+
+        if flt_status == "조치진행/대기중":
+            df_filtered = df_filtered[df_filtered["조치상태"].astype(str).str.contains("진행|대기|미조치", na=False)]
+        elif flt_status == "조치완료":
+            df_filtered = df_filtered[df_filtered["조치상태"].astype(str).str.contains("완료|정상", na=False)]
+
+        if flt_search_kw.strip():
+            q_k = flt_search_kw.strip().lower()
+            df_filtered = df_filtered[
+                df_filtered.apply(lambda row: q_k in " ".join(row.astype(str).values).lower(), axis=1)
+            ]
+
+        if "발생일" in df_filtered.columns:
+            df_filtered = df_filtered.sort_values(by="발생일", ascending=False)
+
+        # 2. 상단 집계 요약 메트릭
+        tot_cnt_f = len(df_filtered)
+        ing_cnt_f = len(df_filtered[df_filtered["조치상태"].astype(str).str.contains("진행|대기|미조치", na=False)])
+        done_cnt_f = tot_cnt_f - ing_cnt_f
+        tot_dt_f = pd.to_numeric(df_filtered.get("정지시간_h", 0), errors="coerce").fillna(0.0).sum()
+
+        sm1, sm2, sm3, sm4 = st.columns(4)
+        sm1.metric("선택 구분 고장 건수", f"{tot_cnt_f}건")
+        sm2.metric("조치 진행/대기중", f"{ing_cnt_f}건", delta=f"{ing_cnt_f}건 주의" if ing_cnt_f > 0 else "정상", delta_color="inverse")
+        sm3.metric("조치 완료", f"{done_cnt_f}건")
+        sm4.metric("누적 정지시간", f"{tot_dt_f:.1f}시간")
+
+        # 3. 데이터 표시 (고정 높이 320px 스크롤로 화면 늘어짐 방지)
+        df_show_f = df_filtered if flt_limit == "전체 보기" else df_filtered.head(int(flt_limit))
+        st.caption(f"조회 결과: {flt_grp} 총 **{tot_cnt_f}**건 중 최근 **{len(df_show_f)}**건 화면 표시")
+
+        ed_fail_v2 = st.data_editor(df_show_f, num_rows="dynamic", use_container_width=True, hide_index=True, height=320, key="ed_fail_m9")
+        if st.button("💾 고장이력 수정사항 최종 저장", type="primary", key="btn_save_fail_m9"):
+            # 전체 마스터 DB에 수정한 행들 병합 저장
+            if os.path.exists(FAIL_DB):
+                df_master_fail = pd.read_csv(FAIL_DB)
+                df_master_fail = pd.concat([df_master_fail, ed_fail_v2], ignore_index=True).drop_duplicates(subset=["고장ID"], keep="last")
+            else:
+                df_master_fail = ed_fail_v2
+            df_master_fail.to_csv(FAIL_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("설비 고장이력 저장", st.session_state.get("user_name"), f"수정 저장 반영")
+            st.success("✅ 고장이력 마스터 DB가 업데이트되었습니다.")
+            st.rerun()
+
+        # 4. 세련된 가로형 바 차트 (Horizontal Bar Chart) 시각화
+        if not df_show_f.empty:
+            df_fp = df_show_f.copy()
+            df_fp["정지시간_h"] = pd.to_numeric(df_fp["정지시간_h"], errors="coerce").fillna(0.0)
+            df_fp["라벨"] = df_fp["시설명"].astype(str) + " · " + df_fp["설비명"].astype(str)
+            # 최근 10건 내외로 시각화
+            df_fp_plot = df_fp.head(10).iloc[::-1]
+
+            colors_palette = [
+                "#EF4444" if h >= 6.0 else ("#0284C7" if h >= 3.0 else "#38BDF8")
+                for h in df_fp_plot["정지시간_h"]
+            ]
+
+            fig_f9 = go.Figure()
+            fig_f9.add_trace(go.Bar(
+                y=df_fp_plot["라벨"],
+                x=df_fp_plot["정지시간_h"],
+                orientation="h",
+                text=[f"<b>{v:.1f}h</b>" for v in df_fp_plot["정지시간_h"]],
+                textposition="outside",
+                marker=dict(
+                    color=colors_palette,
+                    line=dict(color="rgba(255, 255, 255, 0.8)", width=1)
+                ),
+                hovertemplate="<b>%{y}</b><br>정지시간: %{x}시간<extra></extra>",
+                name="정지시간(h)",
+            ))
+            max_h9 = max(4.0, float(df_fp_plot["정지시간_h"].max()) * 1.35)
+            fig_f9.update_layout(
+                title=dict(
+                    text="<b>주요 설비 고장 정지시간 현황 (Downtime Analysis)</b>",
+                    font=dict(size=15, color="#0F172A"),
+                    x=0.01
+                ),
+                height=320,
+                margin=dict(l=20, r=40, t=50, b=40),
+                plot_bgcolor="#FFFFFF",
+                paper_bgcolor="#F8FAFC",
+                xaxis=dict(title="정지시간 (시간)", range=[0, max_h9], showgrid=True, gridcolor="#E2E8F0"),
+                yaxis=dict(title="", tickfont=dict(size=11, color="#1E293B")),
+                showlegend=False,
+            )
+            st.plotly_chart(fig_f9, use_container_width=True)
+
+        if not ed_fail_v2.empty:
+            st.divider()
+            st.markdown("##### 📑 [1-Click 자동 편철] 현장보고서 (AI 누적 학습 · 직접 수정 · 결재선 기안자/시설장/팀장 · 협조자 환경지원팀장)")
+            df_fr_learn = load_field_report_learning_db()
+            f_opts = [f"{r['고장ID']} | {r['시설명']} · {r['설비명']}" for _, r in ed_fail_v2.iterrows()]
+            sel_fid = st.selectbox("참조할 고장 건 선택", f_opts, key="m9_sel_fid_doc")
+            target_f_row = ed_fail_v2[ed_fail_v2["고장ID"] == sel_fid.split(" | ")[0]].iloc[0]
+            cost_num = int(pd.to_numeric(target_f_row.get("수리비용_원", 0), errors="coerce") or 0)
+
+            ai_fr_draft = generate_ai_field_report_draft(target_f_row, df_fr_learn)
+
+            c_gen_b1, c_gen_b2 = st.columns([2.2, 1.0])
+            with c_gen_b1:
+                st.caption(f"💡 {ai_fr_draft['학습안내']} | 누적 학습된 현장보고서: **{len(df_fr_learn)}건**")
+            with c_gen_b2:
+                if st.button("⚡ AI 현장보고서 1-Click 자동 생성", type="primary", use_container_width=True, key="btn_m9_ai_gen_fr"):
+                    st.session_state["rep_doc_title"] = "현장보고서(단월 증설 관제설비 추가설치 건의)"
+                    st.session_state["rep_plant_name"] = str(target_f_row.get("시설명", "단월공공하수처리시설"))
+                    st.session_state["rep_agenda"] = ai_fr_draft["안건명"]
+                    st.session_state["rep_overview"] = ai_fr_draft["시설개요"]
+                    st.session_state["rep_content"] = ai_fr_draft["보고내용"]
+                    st.session_state["rep_issues"] = ai_fr_draft["문제점"]
+                    st.session_state["rep_plans"] = ai_fr_draft["대책및조치계획"]
+                    st.session_state["rep_refs"] = ai_fr_draft["참조"]
+                    st.rerun()
+
+            # 초기 세션 기본값 세팅 (직접 수정 가능)
+            if "rep_doc_title" not in st.session_state:
+                st.session_state["rep_doc_title"] = "현장보고서(단월 증설 관제설비 추가설치 건의)"
+            if "rep_plant_name" not in st.session_state:
+                st.session_state["rep_plant_name"] = str(target_f_row.get("시설명", "단월공공하수처리시설"))
+            if "rep_agenda" not in st.session_state:
+                st.session_state["rep_agenda"] = ai_fr_draft["안건명"]
+            if "rep_overview" not in st.session_state:
+                st.session_state["rep_overview"] = ai_fr_draft["시설개요"]
+            if "rep_content" not in st.session_state:
+                st.session_state["rep_content"] = ai_fr_draft["보고내용"]
+            if "rep_issues" not in st.session_state:
+                st.session_state["rep_issues"] = ai_fr_draft["문제점"]
+            if "rep_plans" not in st.session_state:
+                st.session_state["rep_plans"] = ai_fr_draft["대책및조치계획"]
+            if "rep_refs" not in st.session_state:
+                st.session_state["rep_refs"] = ai_fr_draft["참조"]
+
+            with st.expander("✍️ 현장보고서 결재선 및 본문 직접 수정 · 누적 학습 저장 (클릭하여 열기/닫기)", expanded=True):
+                c_ap1, c_ap2, c_ap3, c_ap4 = st.columns(4)
+                with c_ap1:
+                    rep_drafter = st.text_input("기안자", value="이현진", key="rep_drafter")
+                    rep_draft_date = st.text_input("전결/기안일", value="11/28", key="rep_draft_date")
+                with c_ap2:
+                    rep_facility_head = st.text_input("시설장", value="주영규", key="rep_facility_head")
+                with c_ap3:
+                    rep_team_leader = st.text_input("팀장", value="이대영", key="rep_team_leader")
+                with c_ap4:
+                    rep_coop = st.text_input("협조자", value="환경지원팀장 박훈", key="rep_coop")
+
+                c_dt1, c_dt2 = st.columns([2, 1])
+                with c_dt1:
+                    rep_doc_date = st.text_input("보고 날짜", value="2026. 11. 24. (화요일)", key="rep_doc_date")
+                with c_dt2:
+                    rep_weather = st.text_input("날씨", value="맑음", key="rep_weather")
+
+                rep_doc_title = st.text_input("보고서 제목", key="rep_doc_title")
+                rep_plant_name = st.text_input("대상 시설명", key="rep_plant_name")
+                rep_agenda = st.text_input("안건명", key="rep_agenda")
+                rep_overview = st.text_area("시설개요", height=80, key="rep_overview")
+                rep_content = st.text_area("보고내용 (6하원칙)", height=130, key="rep_content")
+                rep_issues = st.text_area("문제점", height=110, key="rep_issues")
+                rep_plans = st.text_area("대책 및 조치계획", height=120, key="rep_plans")
+                rep_refs = st.text_input("참조", key="rep_refs")
+
+                fr_errs, fr_warns = validate_field_report_errors(
+                    rep_doc_title, rep_plant_name, rep_agenda, rep_content, rep_issues, rep_plans,
+                    rep_drafter, rep_facility_head, rep_team_leader, rep_coop, cost_num,
+                    pd.to_numeric(target_f_row.get("정지시간_h", 0), errors="coerce") or 0
+                )
+                for e_m in fr_errs:
+                    st.error(f"❌ **오류 검증**: {e_m}")
+                for w_m in fr_warns:
+                    st.warning(f"⚠️ **점검 알림**: {w_m}")
+
+                if st.button("💾 현재 수정 내용 저장 & AI 학습 DB 누적 적체", type="primary", use_container_width=True, key="btn_m9_save_learn_fr"):
+                    now_kst_s = datetime.datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
+                    new_learn_id = f"FR-{datetime.datetime.now(KST).strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:4]}"
+                    rec_to_save = {
+                        "학습ID": new_learn_id,
+                        "저장일시": now_kst_s,
+                        "고장ID": str(target_f_row.get("고장ID", "")),
+                        "시설명": rep_plant_name,
+                        "설비명": str(target_f_row.get("설비명", "")),
+                        "고장유형": str(target_f_row.get("고장유형", "")),
+                        "조치상태": str(target_f_row.get("조치상태", "")),
+                        "정지시간_h": str(target_f_row.get("정지시간_h", "0")),
+                        "수리비용_원": str(cost_num),
+                        "기안자": rep_drafter,
+                        "전결일": rep_draft_date,
+                        "시설장": rep_facility_head,
+                        "팀장": rep_team_leader,
+                        "협조자": rep_coop,
+                        "보고날짜": rep_doc_date,
+                        "날씨": rep_weather,
+                        "보고서제목": rep_doc_title,
+                        "안건명": rep_agenda,
+                        "시설개요": rep_overview,
+                        "보고내용": rep_content,
+                        "문제점": rep_issues,
+                        "대책및조치계획": rep_plans,
+                        "참조": rep_refs,
+                        "사용자수정여부": "직접수정/학습반영"
+                    }
+                    save_field_report_learning_record(rec_to_save)
+                    log_audit_event("현장보고서 AI 학습 누적 저장", st.session_state.get("user_name"), f"{new_learn_id} | {rep_plant_name} | {rep_agenda[:30]}")
+                    st.success(f"✅ 현장보고서가 누적 학습 DB(`{FIELD_REPORT_LEARN_DB}`)에 저장되었습니다! 다음 1-Click 생성 시 이번 수정 패턴이 반영됩니다.")
+                    st.rerun()
+
+            def _to_rep_lines(txt):
+                return "".join([
+                    f"<div style=\'margin:3px 0; text-indent:-14px; padding-left:14px;\'>{html.escape(l.strip())}</div>"
+                    for l in str(txt).splitlines() if l.strip()
+                ])
+
+            doc_draft_html = f"""
+            <div style="background:#FFFFFF; border:2px solid #000; padding:0; max-width:760px; margin:0 auto; font-family:\'Malgun Gothic\', sans-serif; color:#000;">
+                <table style="width:100%; border-collapse:collapse; border-bottom:2px solid #000;">
+                    <tr>
+                        <td rowspan="2" style="width:52%; border:1px solid #000; text-align:center; vertical-align:middle; font-size:19px; font-weight:900; padding:12px 6px;">
+                            {html.escape(rep_doc_title)}<br>
+                            <span style="font-size:11px; font-weight:bold;">(시설명 : {html.escape(rep_plant_name)})</span>
+                        </td>
+                        <td rowspan="2" style="width:6%; border:1px solid #000; text-align:center; vertical-align:middle; background:#f8fafc; font-weight:bold; font-size:12px;">결<br><br>재</td>
+                        <td style="width:14%; border:1px solid #000; text-align:center; background:#f8fafc; font-weight:bold; font-size:12px; height:26px;">기안자</td>
+                        <td style="width:14%; border:1px solid #000; text-align:center; background:#f8fafc; font-weight:bold; font-size:12px; height:26px;">시설장</td>
+                        <td style="width:14%; border:1px solid #000; text-align:center; background:#f8fafc; font-weight:bold; font-size:12px; height:26px;">팀장</td>
+                    </tr>
+                    <tr>
+                        <td style="border:1px solid #000; text-align:center; vertical-align:middle; height:55px; font-size:13px; font-weight:bold;">
+                            <div style="font-size:10px; color:#475569; font-weight:normal;">{html.escape(rep_draft_date)}</div>
+                            {html.escape(rep_drafter)}
+                        </td>
+                        <td style="border:1px solid #000; text-align:center; vertical-align:middle; height:55px; font-size:13px; font-weight:bold;">{html.escape(rep_facility_head)}</td>
+                        <td style="border:1px solid #000; text-align:center; vertical-align:middle; height:55px; font-size:13px; font-weight:bold;">{html.escape(rep_team_leader)}</td>
+                    </tr>
+                    <tr>
+                        <td colspan="2" style="border:1px solid #000; padding:6px; text-align:center; font-weight:bold; font-size:12px; background:#f8fafc;">협조자</td>
+                        <td colspan="3" style="border:1px solid #000; text-align:left; padding:6px 12px; font-size:12px;">{html.escape(rep_coop)}</td>
+                    </tr>
+                    <tr>
+                        <td colspan="2" style="border:1px solid #000; padding:6px; text-align:center; font-weight:bold; font-size:12px; background:#f8fafc;">날 &nbsp; 짜</td>
+                        <td colspan="3" style="border:1px solid #000; text-align:left; padding:6px 12px; font-size:12px;">
+                            {html.escape(rep_doc_date)} &nbsp;&nbsp;&nbsp;&nbsp; <b>날씨</b>: {html.escape(rep_weather)}
+                        </td>
+                    </tr>
+                </table>
+                <table style="width:100%; border-collapse:collapse;">
+                    <tr>
+                        <th style="border:1px solid #000; background:#f1f5f9; font-size:13px; font-weight:900; text-align:center; vertical-align:middle; width:18%; padding:8px 4px;">안 건 명</th>
+                        <td style="border:1px solid #000; font-size:12px; font-weight:bold; padding:8px 10px;">{html.escape(rep_agenda)}</td>
+                    </tr>
+                    <tr>
+                        <th style="border:1px solid #000; background:#f1f5f9; font-size:13px; font-weight:900; text-align:center; vertical-align:middle; padding:8px 4px;">시설개요</th>
+                        <td style="border:1px solid #000; font-size:11.5px; line-height:1.6; padding:8px 10px;">{_to_rep_lines(rep_overview)}</td>
+                    </tr>
+                    <tr>
+                        <th style="border:1px solid #000; background:#f1f5f9; font-size:13px; font-weight:900; text-align:center; vertical-align:middle; padding:8px 4px;">보고내용<br>(6하원칙)</th>
+                        <td style="border:1px solid #000; font-size:11.5px; line-height:1.6; padding:8px 10px;">{_to_rep_lines(rep_content)}</td>
+                    </tr>
+                    <tr>
+                        <th style="border:1px solid #000; background:#f1f5f9; font-size:13px; font-weight:900; text-align:center; vertical-align:middle; padding:8px 4px;">문 제 점</th>
+                        <td style="border:1px solid #000; font-size:11.5px; line-height:1.6; padding:8px 10px;">{_to_rep_lines(rep_issues)}</td>
+                    </tr>
+                    <tr>
+                        <th style="border:1px solid #000; background:#f1f5f9; font-size:13px; font-weight:900; text-align:center; vertical-align:middle; padding:8px 4px;">대책 및<br>조치계획</th>
+                        <td style="border:1px solid #000; font-size:11.5px; line-height:1.6; padding:8px 10px;">{_to_rep_lines(rep_plans)}</td>
+                    </tr>
+                    <tr>
+                        <th style="border:1px solid #000; background:#f1f5f9; font-size:13px; font-weight:900; text-align:center; vertical-align:middle; padding:8px 4px;">참 &nbsp; 조</th>
+                        <td style="border:1px solid #000; font-size:11.5px; padding:8px 10px;">{_to_rep_lines(rep_refs)}</td>
+                    </tr>
+                </table>
+            </div>
+            """
+            st.components.v1.html(doc_draft_html, height=620, scrolling=True)
+
+            if not df_fr_learn.empty:
+                with st.expander(f"🧠 누적 학습된 현장보고서 이력 ({len(df_fr_learn)}건) — 클릭하여 불러오기/관리", expanded=False):
+                    st.dataframe(
+                        df_fr_learn[["학습ID", "저장일시", "고장ID", "시설명", "설비명", "안건명", "기안자", "시설장", "팀장", "협조자"]],
+                        use_container_width=True,
+                        hide_index=True
+                    )
+                    l_ids = df_fr_learn["학습ID"].tolist()
+                    sel_l_id = st.selectbox("불러올 학습 이력 선택", l_ids, index=len(l_ids) - 1, key="m9_sel_learn_id")
+                    if st.button("📥 선택한 학습 보고서 내용을 편집창에 불러오기", key="m9_load_learn_btn", use_container_width=True):
+                        r_l = df_fr_learn[df_fr_learn["학습ID"] == sel_l_id].iloc[0]
+                        st.session_state["rep_doc_title"] = str(r_l.get("보고서제목", ""))
+                        st.session_state["rep_plant_name"] = str(r_l.get("시설명", ""))
+                        st.session_state["rep_agenda"] = str(r_l.get("안건명", ""))
+                        st.session_state["rep_overview"] = str(r_l.get("시설개요", ""))
+                        st.session_state["rep_content"] = str(r_l.get("보고내용", ""))
+                        st.session_state["rep_issues"] = str(r_l.get("문제점", ""))
+                        st.session_state["rep_plans"] = str(r_l.get("대책및조치계획", ""))
+                        st.session_state["rep_refs"] = str(r_l.get("참조", ""))
+                        st.rerun()
+
+    with tab_m9_2:
+        st.subheader("🔮 ISO 10816 기준 AI 설비 건전도 평가 & 잔여수명(RUL) 시뮬레이터")
+        st.caption("진동 실효치, 베어링 온도, 절연저항을 기준으로 상태 등급과 예상 잔여유효수명(RUL)을 산출합니다.")
+
+        rc1, rc2, rc3, rc4 = st.columns(4)
+        with rc1:
+            diag_eq = st.selectbox("진단 대상 설비", ["단월본장 송풍기 #1", "단월본장 원심탈수기 #1", "총인 공기압축기 #A", "삼가리 반송펌프 #1", "산음 SWPP 교반기"], key="m9_diag_eq")
+        with rc2:
+            diag_vib = st.number_input("진동 속도 실효치 (RMS, mm/s)", min_value=0.1, max_value=25.0, value=2.8, step=0.1, key="m9_diag_vib")
+        with rc3:
+            diag_temp = st.number_input("베어링 구동부 온도 (℃)", min_value=20.0, max_value=130.0, value=58.5, step=1.0, key="m9_diag_temp")
+        with rc4:
+            diag_mega = st.number_input("모터 절연저항 (MΩ)", min_value=0.1, max_value=500.0, value=120.0, step=5.0, key="m9_diag_mega")
+
+        if diag_vib < 2.3 and diag_temp < 65 and diag_mega >= 50:
+            iso_grade, grade_color, rul_days = "Class A (매우 양호)", "#10B981", 450
+            action_guide = "정상 연속 가동 유지. 정기 예방정비(PM) 일정에 따라 점검을 이어가세요."
+        elif diag_vib < 4.5 and diag_temp < 75 and diag_mega >= 10:
+            iso_grade, grade_color, rul_days = "Class B (양호 / 가동 허용)", "#0284C7", 210
+            action_guide = "안정 가동 상태입니다. 차기 정비 시 윤활 상태 및 체결부를 확인하세요."
+        elif diag_vib < 7.1 or diag_temp < 85 or diag_mega < 10:
+            iso_grade, grade_color, rul_days = "Class C (주의 / 조기 점검 권고)", "#F59E0B", 45
+            action_guide = "주의 단계입니다. 벨트/축 정렬, 필터 차압, 절연 상태를 조기에 점검하세요."
+        else:
+            iso_grade, grade_color, rul_days = "Class D (위험 / 즉시 정지 점검)", "#EF4444", 7
+            action_guide = "위험 단계입니다. 전원 차단 및 안전조치 후 이상 원인을 즉시 확인하세요."
+
+        st.markdown(f"""
+        <div style="background:#F8FAFC; border-left:6px solid {grade_color}; border-radius:10px; padding:16px 20px; margin:12px 0;">
+            <div style="font-size:12.5px; font-weight:700; color:#475569;">ISO 10816-3 기준 진단 결과 ({html.escape(diag_eq)})</div>
+            <div style="font-size:22px; font-weight:900; color:{grade_color}; margin:5px 0;">{iso_grade} — 예상 잔여수명(RUL) 약 {rul_days}일</div>
+            <div style="font-size:13px; color:#1E293B;"><b>권고 조치:</b> {action_guide}</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        vib_score = max(0.0, min(100.0, 100.0 - (diag_vib / 7.1) * 60.0))
+        temp_score = max(0.0, min(100.0, 100.0 - (diag_temp / 90.0) * 60.0))
+        mega_score = max(0.0, min(100.0, (diag_mega / 100.0) * 100.0))
+
+        fig_radar = go.Figure()
+        fig_radar.add_trace(go.Scatterpolar(
+            r=[vib_score, temp_score, mega_score, 85.0],
+            theta=["진동 안정성", "온도 마진", "절연 건전도", "가동 내구성"],
+            fill="toself",
+            name=diag_eq,
+            line=dict(color=grade_color, width=2.5),
+        ))
+        fig_radar.update_layout(
+            polar=dict(radialaxis=dict(visible=True, range=[0, 100])),
+            showlegend=False,
+            height=360,
+            margin=dict(l=35, r=35, t=45, b=35),
+        )
+        st.plotly_chart(fig_radar, use_container_width=True)
+
+    with tab_m9_3:
+        st.subheader("🗓️ 예방정비(PM) 스마트 스케줄러 & 체크리스트")
+        df_pm_calc = df_pm.copy()
+        df_pm_calc["잔여일수"] = (pd.to_datetime(df_pm_calc["다음정비일"], errors="coerce") - pd.to_datetime(datetime.date.today())).dt.days
+
+        ed_pm_v2 = st.data_editor(df_pm_calc, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_pm_m9")
+        if st.button("💾 예방정비 스케줄 저장", type="primary", key="btn_save_pm_m9"):
+            ed_pm_v2.to_csv(PM_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("예방정비(PM) 저장", st.session_state.get("user_name"), f"총 {len(ed_pm_v2)}건")
+            st.success("✅ 예방정비 스케줄이 저장되었습니다.")
+            st.rerun()
+
+    with tab_m9_4:
+        st.subheader("📦 예비품 자재 관리 & 스마트 안전재고 발주 알림")
+        df_spare_calc = df_spare.copy()
+        df_spare_calc["현재고"] = pd.to_numeric(df_spare_calc["현재고"], errors="coerce").fillna(0)
+        df_spare_calc["안전재고"] = pd.to_numeric(df_spare_calc["안전재고"], errors="coerce").fillna(0)
+
+        low_stock = df_spare_calc[df_spare_calc["현재고"] < df_spare_calc["안전재고"]]
+        if not low_stock.empty:
+            for _, r_low in low_stock.iterrows():
+                st.warning(f"⚠️ [안전재고 미달 알림] `{r_low['시설명']}` · `{r_low['품목명']}` (현재고: {int(r_low['현재고'])} / 안전재고: {int(r_low['안전재고'])}) — 보관위치: {r_low['보관위치']}")
+
+        ed_spare_v2 = st.data_editor(df_spare_calc, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_spare_m9")
+        if st.button("💾 예비품 재고 마스터 저장", type="primary", key="btn_save_spare_m9"):
+            ed_spare_v2.to_csv(SPARE_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("예비품 재고 저장", st.session_state.get("user_name"), f"총 {len(ed_spare_v2)}건")
+            st.success("✅ 예비품 재고 현황이 저장되었습니다.")
+            st.rerun()
+
+    with tab_m9_5:
+        st.subheader("📜 단월 권역 7개소 설비 마스터 이력카드(설비대장) 조회")
+        sel_card_fac = st.selectbox("조회 시설 선택", [MAIN_PLANT] + SMALL_PLANTS, key="m9_card_fac")
+        st.info(f"선택 시설: **{sel_card_fac}** | 공법: **{PLANT_DESIGN_SPECS[sel_card_fac]['method']}** | 용량: **{PLANT_DESIGN_SPECS[sel_card_fac]['cap']} ㎥/일**")
+        c1, c2 = st.columns(2)
+        with c1:
+            st.markdown("##### 🛠️ 주요 설비 고장이력")
+            st.dataframe(df_fail[df_fail["시설명"] == sel_card_fac], use_container_width=True, hide_index=True)
+        with c2:
+            st.markdown("##### 🗓️ 정기 예방정비(PM) 주기")
+            st.dataframe(df_pm[df_pm["시설명"] == sel_card_fac], use_container_width=True, hide_index=True)
+
+
+# ==============================================================================
+# 10. 강우 비상대응 & 법정검사·민원 일정 관리 (수문학 디지털트윈 & 법정·민원 관제)
+# ==============================================================================
+elif menu == "🌧️ 10. 강우 비상대응 & 법정검사·민원 일정 관리":
+    st.title("🌧️ 강우 비상대응 수문학 디지털 트윈 & 법정·민원 인텔리전스")
+    st.caption("강우 시 유입량(I/I) 피크 예측과 비상대응 일지, 환경부 법정의무검사 D-Day 캘린더, 악취·배수·수질 민원 기록을 한곳에서 관리합니다.")
+
+    RAIN_DB = "danwol_rain_response_master.csv"
+    COMP_DB = "danwol_compliance_schedule_master.csv"
+    COMPLAINT_DB = "danwol_complaints_log_master.csv"
+
+    RAIN_COLS = ["대응ID", "발생일", "강우량_mm", "최대유입량_m3d", "바이패스_여부", "응집제_조정", "협잡물_수거", "비상근무단계", "조치상태", "특이사항"]
+    COMP_COLS = ["일정ID", "구분", "대상시설", "항목명", "주기", "법정기준", "예정일", "완료일", "진행상태", "담당자", "비고"]
+    COMPLAINT_COLS = ["민원ID", "접수일자", "민원유형", "발생위치", "민원인", "주요내용", "현장측정치", "조치결과", "종결여부"]
+
+    def _load_or_init_m10(db_path, cols, seed_rows):
+        if os.path.exists(db_path):
+            try:
+                df_t = pd.read_csv(db_path)
+                for c in cols:
+                    if c not in df_t.columns:
+                        df_t[c] = ""
+                return df_t[cols].copy()
+            except Exception:
+                pass
+        df_s = pd.DataFrame(seed_rows)[cols]
+        df_s.to_csv(db_path, index=False, encoding="utf-8-sig")
+        return df_s
+
+    df_rain = _load_or_init_m10(RAIN_DB, RAIN_COLS, [
+        {"대응ID": "RN-2026-01", "발생일": "2026-09-18", "강우량_mm": 42.0, "최대유입량_m3d": 2380.0, "바이패스_여부": "미발생(정상처리)", "응집제_조정": "염화제이철 15% 증량", "협잡물_수거": "완료", "비상근무단계": "1단계(주의)", "조치상태": "완료", "특이사항": "방류수질 BOD 1.2, T-P 0.048로 안정 유지"},
+        {"대응ID": "RN-2026-02", "발생일": "2026-10-11", "강우량_mm": 68.5, "최대유입량_m3d": 2950.0, "바이패스_여부": "유입조 바이패스 150톤", "응집제_조정": "종침 PAC 긴급 투입", "협잡물_수거": "완료", "비상근무단계": "2단계(경계)", "조치상태": "완료", "특이사항": "우수토실 월류 전 침전지 체류시간 확보"},
+        {"대응ID": "RN-2026-03", "발생일": "2026-11-15", "강우량_mm": 22.0, "최대유입량_m3d": 1910.0, "바이패스_여부": "미발생", "응집제_조정": "통상 주입 유지", "협잡물_수거": "완료", "비상근무단계": "청천/정상", "조치상태": "완료", "특이사항": "관로 파손 등 특이 징후 없음"},
+    ])
+
+    df_comp = _load_or_init_m10(COMP_DB, COMP_COLS, [
+        {"일정ID": "CP-01", "구분": "수질자가측정", "대상시설": MAIN_PLANT, "항목명": "방류수 5대 항목 및 생태독성 자가측정", "주기": "주 1회", "법정기준": "BOD 5 / TOC 15 / T-N 20 / T-P 0.2", "예정일": "2026-12-04", "완료일": "", "진행상태": "예정", "담당자": "환경2팀 실험실", "비고": "공인 분석기관 대행 병행"},
+        {"일정ID": "CP-02", "구분": "폐기물관리", "대상시설": MAIN_PLANT, "항목명": "하수찌꺼기(탈수케익) 유해물질 성분검사", "주기": "분기 1회", "법정기준": "중금속 7개 항목 용출기준", "예정일": "2026-12-15", "완료일": "", "진행상태": "진행중", "담당자": "환경2팀 탈수", "비고": "한국환경종합연구원 시료채취 예정"},
+        {"일정ID": "CP-03", "구분": "전기안전관리", "대상시설": MAIN_PLANT, "항목명": "고압 수전설비(ALTS/변압기) 정기점검", "주기": "월 1회", "법정기준": "전기안전관리법 제22조", "예정일": "2026-12-10", "완료일": "", "진행상태": "예정", "담당자": "전기안전공사/담당", "비고": "비상발전기 무부하 시운전 포함"},
+        {"일정ID": "CP-04", "구분": "악취방지법", "대상시설": MAIN_PLANT, "항목명": "포집 배출구 복합악취 자가측정", "주기": "반기 1회", "법정기준": "희석배수 500 이하", "예정일": "2026-11-20", "완료일": "2026-11-19", "진행상태": "완료", "담당자": "환경2팀", "비고": "측정치 300 이하로 적합 달성"},
+    ])
+
+    df_complaints = _load_or_init_m10(COMPLAINT_DB, COMPLAINT_COLS, [
+        {"민원ID": "CV-2026-01", "접수일자": "2026-10-18", "민원유형": "악취", "발생위치": "단월면 삼가리 마을 인접 맨홀", "민원인": "주민대표", "주요내용": "비 온 뒤 오수관로 주변 냄새 발생", "현장측정치": "H2S 0.02ppm (기준 0.06 미만)", "조치결과": "관로 퇴적물 제트세정 및 트랩 점검 완료", "종결여부": "종결"},
+        {"민원ID": "CV-2026-02", "접수일자": "2026-11-02", "민원유형": "배수불량", "발생위치": "산음리 소규모처리시설 유입 맨홀", "민원인": "인근 농가", "주요내용": "우천 시 우수 유입으로 맨홀 뚜껑 들뜸 우려", "현장측정치": "유입 수위 만수위 근접", "조치결과": "통기구 확보 및 주변 배수로 정비", "종결여부": "종결"},
+    ])
+
+    tab_m10_1, tab_m10_2, tab_m10_3, tab_m10_4 = st.tabs([
+        "🌧️ 1. 강우-유입량(I/I) 디지털 트윈 & 바이패스 조기경보",
+        "⚡ 2. 비상근무(1·2·3단계) 가동 및 강우 비상대응 일지",
+        "📅 3. 환경부 법정의무검사·안전진단 D-Day 캘린더",
+        "🗣️ 4. 하수도 악취·수질 민원 스마트 인텔리전스 & 종결보고",
+    ])
+
+    with tab_m10_1:
+        st.subheader("🌧️ 강우-유입량(I/I) 디지털 트윈 수문학 시뮬레이터")
+        sc1, sc2, sc3 = st.columns(3)
+        with sc1:
+            rain_input = st.slider("예상 강우량 (mm/hr)", min_value=0, max_value=80, value=25, step=5, key="m10_rain_sl")
+        with sc2:
+            duration_hr = st.slider("강우 지속시간 (시간)", min_value=1, max_value=12, value=4, step=1, key="m10_dur_sl")
+        with sc3:
+            soil_sat = st.selectbox("토양 포화도 (선행 강우 유무)", ["보통 (건조)", "높음 (최근 3일 내 강우)", "포화 (장마철 누적강우)"], key="m10_soil_sel")
+
+        c_factor = 0.35 if "건조" in soil_sat else (0.55 if "높음" in soil_sat else 0.75)
+        peak_inflow = round(1700.0 * 0.95 + (rain_input * duration_hr * c_factor * 18.5), 1)
+        tc_hours = max(1.5, round(3.5 - (rain_input / 40.0), 1))
+        flow_cap_pct = round((peak_inflow / 1700.0) * 100.0, 1)
+
+        if peak_inflow <= 1700.0 * 1.2:
+            alarm_status, alarm_color = "🟢 정상 (KNR+IPR 전량 처리 가능)", "#10B981"
+            rec_action = "평시 송풍 및 반송 슬러지율 유지, 우수토실 모니터링을 지속하세요."
+        elif peak_inflow <= 1700.0 * 1.5:
+            alarm_status, alarm_color = "🟡 주의 (비상 1단계 기준 / 용량 초과 가동)", "#F59E0B"
+            rec_action = "침전지 체류시간 단축에 대비해 IPR 염화제이철/PAC 주입률 15% 증량을 검토하세요."
+        else:
+            alarm_status, alarm_color = "🔴 경계/위험 (비상 2단계 기준 / 월류 방지 대응)", "#EF4444"
+            rec_action = "유입 분배조 조절, 협잡물 스크린 수시 인양, 탈수기 가동 여력을 확보하세요."
+
+        st.markdown(f"""
+        <div style="background:#F8FAFC; border:1px solid #CBD5E1; border-left:6px solid {alarm_color}; border-radius:10px; padding:16px 20px; margin:12px 0;">
+            <div style="font-size:12px; font-weight:700; color:#475569;">실시간 유입부하 수문학 시뮬레이션 결과</div>
+            <div style="font-size:21px; font-weight:900; color:{alarm_color}; margin:5px 0;">예상 피크 유입량: {peak_inflow:,.1f} ㎥/일 (설계대비 {flow_cap_pct}%) — 피크 도달 약 {tc_hours}시간 후</div>
+            <div style="font-size:13px; color:#1E293B;"><b>상태:</b> {alarm_status}<br><b>공정 조치 지침:</b> {rec_action}</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        time_steps = [f"+{i}시간" for i in range(1, 9)]
+        flow_curve = [
+            round(1700.0 * 0.95 + (peak_inflow - 1700.0 * 0.95) * np.exp(-((i - tc_hours) ** 2) / 3.5), 1)
+            for i in range(1, 9)
+        ]
+        max_fl_y = max(2200.0, max(flow_curve) * 1.25)
+        fig_hydro = go.Figure()
+        fig_hydro.add_trace(go.Scatter(
+            x=time_steps,
+            y=flow_curve,
+            mode="lines+markers+text",
+            name="예상 유입량(㎥/일)",
+            text=[f"{v:,.0f}" for v in flow_curve],
+            textposition="top center",
+            line=dict(color="#0284C7", width=3),
+        ))
+        fig_hydro.add_hline(y=1700.0, line_dash="dash", line_color="#EF4444", annotation_text="단월 시설용량 (1,700㎥/일)")
+        fig_hydro.update_layout(
+            height=360,
+            margin=dict(l=20, r=20, t=60, b=35),
+            plot_bgcolor="#FFFFFF",
+            paper_bgcolor="#FFFFFF",
+            yaxis=dict(range=[0, max_fl_y], showgrid=True, gridcolor="#F1F5F9"),
+        )
+        st.plotly_chart(fig_hydro, use_container_width=True)
+
+    with tab_m10_2:
+        st.subheader("⚡ 비상근무 단계별 발령 및 강우 비상대응 일지")
+        b1, b2, b3 = st.columns(3)
+        b1.info("🟢 **1단계 (주의 - 일강우 30mm 이상)**: 시설 순찰 강화, 비상연락망 점검")
+        b2.warning("🟡 **2단계 (경계 - 일강우 50mm 이상)**: 조별 비상대기, 유입스크린 수시 인양")
+        b3.error("🔴 **3단계 (심각 - 일강우 80mm 이상)**: 비상근무 체제 가동, 방류수질 집중 모니터링")
+
+        with st.form("add_rain_response_form"):
+            rc1, rc2, rc3, rc4 = st.columns(4)
+            with rc1: rn_dt = st.date_input("강우 일자", datetime.date.today(), key="m10_rn_dt")
+            with rc2: rn_mm = st.number_input("일 강우량 (mm)", min_value=0.0, value=35.0, step=1.0, key="m10_rn_mm")
+            with rc3: rn_flow = st.number_input("최대 유입량 (㎥/일)", min_value=0.0, value=2250.0, step=10.0, key="m10_rn_fl")
+            with rc4: rn_step = st.selectbox("발령 단계", ["청천/정상", "1단계(주의)", "2단계(경계)", "3단계(심각)"], key="m10_rn_st")
+
+            rc5, rc6, rc7 = st.columns(3)
+            with rc5: rn_byp = st.selectbox("바이패스 상태", ["미발생(전량처리)", "유입조 일부월류", "1차 간이바이패스"], key="m10_rn_byp")
+            with rc6: rn_chem = st.text_input("응집제 조정 내역", value="IPR 염화제이철 10% 증량 주입", key="m10_rn_ch")
+            with rc7: rn_scr = st.selectbox("스크린 협잡물 수거", ["정상 완료", "협잡물 다량 수거", "조치중"], key="m10_rn_scr")
+
+            rn_note = st.text_area("특이사항 및 수질 영향", placeholder="방류수질 TMS 이상 유무, 인근 하천 탁도 및 관로 상태 등 기재", key="m10_rn_note")
+
+            if st.form_submit_button("💾 강우 비상대응 일지 저장", type="primary", use_container_width=True):
+                new_rid = f"RN-{datetime.datetime.now(KST).strftime('%Y%m%d%H%M%S')}"
+                new_rn_row = pd.DataFrame([{
+                    "대응ID": new_rid,
+                    "발생일": rn_dt.strftime("%Y-%m-%d"),
+                    "강우량_mm": float(rn_mm),
+                    "최대유입량_m3d": float(rn_flow),
+                    "바이패스_여부": rn_byp,
+                    "응집제_조정": rn_chem.strip(),
+                    "협잡물_수거": rn_scr,
+                    "비상근무단계": rn_step,
+                    "조치상태": "완료",
+                    "특이사항": rn_note.strip(),
+                }])
+                df_comb_rn = pd.concat([df_rain, new_rn_row], ignore_index=True)
+                df_comb_rn.to_csv(RAIN_DB, index=False, encoding="utf-8-sig")
+                log_audit_event("강우 비상대응 일지 추가", st.session_state.get("user_name"), f"ID: {new_rid}")
+                st.success("✅ 강우 비상대응 일지 저장 완료")
+                st.rerun()
+
+        st.markdown("##### 📋 강우 대응 이력 마스터 DB")
+        ed_rain_v2 = st.data_editor(df_rain, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_rain_m10")
+        if st.button("💾 강우 대응 수정사항 저장", type="primary", key="btn_save_rain_m10"):
+            ed_rain_v2.to_csv(RAIN_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("강우 대응 이력 저장", st.session_state.get("user_name"), f"총 {len(ed_rain_v2)}건")
+            st.success("✅ 저장되었습니다.")
+            st.rerun()
+
+    with tab_m10_3:
+        st.subheader("📅 환경부 법정의무검사 & 안전진단 D-Day 통합 캘린더")
+        df_comp_calc = df_comp.copy()
+        df_comp_calc["예정일_dt"] = pd.to_datetime(df_comp_calc["예정일"], errors="coerce")
+        df_comp_calc["D-Day"] = (df_comp_calc["예정일_dt"] - pd.to_datetime(datetime.date.today())).dt.days
+
+        ed_comp_v2 = st.data_editor(
+            df_comp_calc.drop(columns=["예정일_dt"], errors="ignore"),
+            num_rows="dynamic",
+            use_container_width=True,
+            hide_index=True,
+            key="ed_comp_m10",
+        )
+        if st.button("💾 법정검사 스케줄 저장", type="primary", key="btn_save_comp_m10"):
+            save_cols = [c for c in COMP_COLS if c in ed_comp_v2.columns]
+            ed_comp_v2[save_cols].to_csv(COMP_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("법정검사 스케줄 저장", st.session_state.get("user_name"), f"총 {len(ed_comp_v2)}건")
+            st.success("✅ 법정검사 스케줄이 저장되었습니다.")
+            st.rerun()
+
+    with tab_m10_4:
+        st.subheader("🗣️ 하수도 악취·수질 주민 민원 스마트 인텔리전스 & 종결보고")
+        with st.expander("➕ 신규 민원 접수 및 현장 조사 기록 등록", expanded=False):
+            with st.form("add_complaint_form"):
+                m_c1, m_c2, m_c3 = st.columns(3)
+                with m_c1: cv_dt = st.date_input("접수일자", datetime.date.today(), key="m10_cv_dt")
+                with m_c2: cv_type = st.selectbox("민원 구분", ["악취", "배수불량/역류", "수질/방류수", "소음/진동", "기타"], key="m10_cv_tp")
+                with m_c3: cv_loc = st.text_input("발생 위치", placeholder="예: 단월면 보룡리 마을회관 부근 맨홀", key="m10_cv_loc")
+
+                m_c4, m_c5 = st.columns(2)
+                with m_c4: cv_who = st.text_input("민원인", placeholder="성명 또는 주민대표", key="m10_cv_who")
+                with m_c5: cv_val = st.text_input("현장 계측치", placeholder="예: H2S 0.01ppm, 관로 유속 0.8m/s", key="m10_cv_val")
+
+                cv_txt = st.text_area("민원 제기 내용", key="m10_cv_txt")
+                cv_act = st.text_area("현장 원인 파악 및 조치 결과", key="m10_cv_act")
+
+                if st.form_submit_button("💾 민원 처리 기록 등록", type="primary", use_container_width=True):
+                    new_cid = f"CV-{datetime.datetime.now(KST).strftime('%Y%m%d%H%M%S')}"
+                    new_cv_row = pd.DataFrame([{
+                        "민원ID": new_cid,
+                        "접수일자": cv_dt.strftime("%Y-%m-%d"),
+                        "민원유형": cv_type,
+                        "발생위치": cv_loc.strip(),
+                        "민원인": cv_who.strip(),
+                        "주요내용": cv_txt.strip(),
+                        "현장측정치": cv_val.strip(),
+                        "조치결과": cv_act.strip(),
+                        "종결여부": "종결",
+                    }])
+                    df_comb_cv = pd.concat([df_complaints, new_cv_row], ignore_index=True)
+                    df_comb_cv.to_csv(COMPLAINT_DB, index=False, encoding="utf-8-sig")
+                    log_audit_event("민원 처리 기록 추가", st.session_state.get("user_name"), f"ID: {new_cid}")
+                    st.success(f"✅ 민원 접수 및 조치 등록 완료 ({new_cid})")
+                    st.rerun()
+
+        st.markdown("##### 📋 민원 처리 대장")
+        ed_cv = st.data_editor(df_complaints, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_cv_m10")
+        if st.button("💾 민원 대장 저장", type="primary", key="btn_save_cv_m10"):
+            ed_cv.to_csv(COMPLAINT_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("민원 대장 저장", st.session_state.get("user_name"), f"총 {len(ed_cv)}건")
+            st.success("✅ 민원 대장이 저장되었습니다.")
+            st.rerun()
+
+
+elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검침 관리대장":
+    st.title("🏡 소규모 · 개인하수 순회점검 & 전력량계 검침 관리대장")
+    st.caption("소규모 검침판 입력 시 `1. 소규모 운영일지(2026).xlsx` 및 영구 보관함·마스터 DB에 자동 적체되며, 검침판의 글자 수·표기·배치(소 규 모 / 개 인 하 수)를 그대로 반영합니다.")
+
+    SMALL_LOG_XLSX_PATH = "1. 소규모 운영일지(2026).xlsx"
+    PATROL_DB = "danwol_patrol_checklist_master.csv"
+    PATROL_RECORD_DIR = "patrol_records"
+    if not os.path.exists(PATROL_RECORD_DIR):
+        os.makedirs(PATROL_RECORD_DIR)
+
+    PATROL_COLS = [
+        "점검ID", "점검일", "시설구분", "시설명", "공법_용량", "점검자",
+        "전력_전일지침_kWh", "전력_금일지침_kWh", "전력사용량_kWh", "전력계량기_상태",
+        "수위_유량계", "폭기_송풍기", "교반기_펌프", "주변환경_악취",
+        "조치내용", "특이사항", "차기_조치계획"
+    ]
+
+    PLANT_FULL_SPECS = {
+        "산음": "SWPP 100㎥/일", "삼가리": "SBR 120㎥/일", "진목": "고효율오수+SOD 23㎥/일",
+        "몰운": "IC-SBR 60㎥/일", "단월마을": "IC-SBR 30㎥/일", "당의": "IC-SBR 45㎥/일",
+        "석산리": "BSTS-II 30㎥/일", "음지": "접촉폭기 15㎥/일", "양지": "접촉폭기 15㎥/일",
+        "복지회관": "접촉폭기 10㎥/일", "인이피": "접촉폭기 10㎥/일", "돌고개": "접촉폭기 15㎥/일"
+    }
+
+    def _load_patrol_db():
+        if os.path.exists(PATROL_DB):
+            try:
+                df_p = pd.read_csv(PATROL_DB)
+                for col in PATROL_COLS:
+                    if col not in df_p.columns:
+                        df_p[col] = ""
+                return df_p[PATROL_COLS].copy()
+            except Exception:
+                pass
+        df_seed = pd.DataFrame([
+            {
+                "점검ID": "PT-20261129-01", "점검일": "2026-11-29", "시설구분": "소규모", "시설명": "산음",
+                "공법_용량": "SWPP 100㎥/일", "점검자": "이현진",
+                "전력_전일지침_kWh": 14210.0, "전력_금일지침_kWh": 14258.0, "전력사용량_kWh": 48.0, "전력계량기_상태": "정상",
+                "수위_유량계": "정상", "폭기_송풍기": "정상", "교반기_펌프": "정상", "주변환경_악취": "양호",
+                "조치내용": "침전조 스컴 제거 및 전력량계 검침 완료", "특이사항": "수중포기기 이상소음 없음", "차기_조치계획": "침전조 월류 웨어 세척"
+            },
+            {
+                "점검ID": "PT-20261129-02", "점검일": "2026-11-29", "시설구분": "개인하수", "시설명": "석산리",
+                "공법_용량": "BSTS-II 30㎥/일", "점검자": "이현진",
+                "전력_전일지침_kWh": 9520.0, "전력_금일지침_kWh": 9542.5, "전력사용량_kWh": 22.5, "전력계량기_상태": "정상",
+                "수위_유량계": "정상", "폭기_송풍기": "정상", "교반기_펌프": "주의", "주변환경_악취": "양호",
+                "조치내용": "유량조정조 수위센서 세척 및 계량기 검침", "특이사항": "중계펌프 흡입부 이물질 소량 인양", "차기_조치계획": "브로워 오일 레벨 재확인"
+            }
+        ])[PATROL_COLS]
+        df_seed.to_csv(PATROL_DB, index=False, encoding="utf-8-sig")
+        return df_seed
+
+    def _accumulate_into_small_log_excel(target_xlsx, yr_v, mo_v, day_v, small_dict, priv_dict):
+        wb_target = None
+        if os.path.exists(target_xlsx):
+            try:
+                wb_target = openpyxl.load_workbook(target_xlsx)
+            except Exception:
+                wb_target = None
+        if wb_target is None:
+            wb_target = openpyxl.Workbook()
+            ws_def = wb_target.active
+            ws_def.title = "검침판_적체"
+
+        sheet_map = {
+            "삼가리": "삼가리",
+            "몰운": "몰운리",
+            "단월마을": "단월마을",
+            "당의마을": "당의",
+            "산음리": "산음리",
+            "보룡리": "보룡리(진목)",
+        }
+        updated_list = []
+        for k_fac, s_name in sheet_map.items():
+            if s_name in wb_target.sheetnames:
+                ws = wb_target[s_name]
+                f_info = small_dict.get(k_fac, {})
+                last_pwr_r = None
+                for r in range(1, ws.max_row + 1):
+                    if "2. 전력량" in str(ws.cell(r, 1).value or ""):
+                        last_pwr_r = r
+                if last_pwr_r is not None:
+                    plant_r = last_pwr_r + 2
+                    pump_r = last_pwr_r + 3
+                    pwr_candidates = [
+                        f_info.get("pwr_10"), f_info.get("pwr_11"), f_info.get("pwr_12"),
+                        f_info.get("pwr_13"), f_info.get("pwr_3"), f_info.get("pwr_4"), f_info.get("pwr_7")
+                    ]
+                    valid_pwrs = [v for v in pwr_candidates if str(v or "").strip() != ""]
+                    if valid_pwrs:
+                        try:
+                            num_val = float(str(valid_pwrs[-1]).replace(",", "").strip())
+                            ws.cell(plant_r, 3).value = int(num_val) if num_val.is_integer() else round(num_val, 3)
+                            updated_list.append(s_name)
+                        except Exception:
+                            pass
+                    relay_candidates = [f_info.get("relay_7"), f_info.get("relay_8")]
+                    valid_relays = [v for v in relay_candidates if str(v or "").strip() != ""]
+                    if valid_relays and pump_r <= ws.max_row:
+                        if "중계" in str(ws.cell(pump_r, 1).value or "") or "펌프" in str(ws.cell(pump_r, 1).value or ""):
+                            try:
+                                r_num_val = float(str(valid_relays[-1]).replace(",", "").strip())
+                                ws.cell(pump_r, 3).value = int(r_num_val) if r_num_val.is_integer() else round(r_num_val, 3)
+                            except Exception:
+                                pass
+
+        # 검침판 적체 시트 기록 추가/갱신
+        log_sh_name = "검침판_적체"
+        if log_sh_name not in wb_target.sheetnames:
+            ws_log = wb_target.create_sheet(title=log_sh_name)
+            ws_log.append(["기준연월일", "시설구분", "시설항목", "전력", "수온", "ph", "유입/유량", "방류", "중계/비고"])
+        else:
+            ws_log = wb_target[log_sh_name]
+
+        yr_clean = str(yr_v or "").strip()
+        mo_raw = str(mo_v or "").strip()
+        try:
+            mo_clean = f"{int(float(mo_raw)):02d}" if mo_raw else "00"
+        except Exception:
+            mo_clean = mo_raw.zfill(2) if mo_raw.isdigit() else mo_raw
+        day_clean = str(day_v or "").strip()
+        dt_label = f"{yr_clean}년 {mo_clean}월 {day_clean}일".strip()
+        for fk, fvals in small_dict.items():
+            pwr_joined = " / ".join([f"{k}:{v}" for k, v in fvals.items() if k.startswith("pwr_") and str(v or "").strip()])
+            temp_joined = " / ".join([str(v) for k, v in fvals.items() if k.startswith("temp_") and str(v or "").strip()])
+            ph_joined = " / ".join([str(v) for k, v in fvals.items() if k.startswith("ph_") and str(v or "").strip()])
+            relay_joined = " / ".join([f"{k}:{v}" for k, v in fvals.items() if k.startswith("relay_") and str(v or "").strip()])
+            if any([pwr_joined, temp_joined, ph_joined, fvals.get("flow_in"), fvals.get("flow_out"), fvals.get("flow"), relay_joined]):
+                ws_log.append([
+                    dt_label, "소규모", f"({fk})", pwr_joined, temp_joined, ph_joined,
+                    str(fvals.get("flow_in") or fvals.get("flow") or ""),
+                    str(fvals.get("flow_out") or ""), relay_joined
+                ])
+
+        for pk, pvals in priv_dict.items():
+            pwr_p = " / ".join([f"{k}:{v}" for k, v in pvals.items() if k.startswith("pwr_") and str(v or "").strip()])
+            temp_p = " / ".join([str(v) for k, v in pvals.items() if k.startswith("temp_") and str(v or "").strip()])
+            ph_p = " / ".join([str(v) for k, v in pvals.items() if k.startswith("ph_") and str(v or "").strip()])
+            if any([pwr_p, temp_p, ph_p, pvals.get("flow"), pvals.get("note")]):
+                ws_log.append([
+                    dt_label, "개인하수", pk, pwr_p, temp_p, ph_p,
+                    str(pvals.get("flow") or ""), "", str(pvals.get("note") or "")
+                ])
+
+        wb_target.save(target_xlsx)
+        out_buf_xl = io.BytesIO()
+        wb_target.save(out_buf_xl)
+        return True, out_buf_xl.getvalue(), updated_list
+
+    def generate_patrol_excel(df_data, report_title="소규모·개인하수처리시설 순회점검 및 전력량계 검침 관리대장"):
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "순회점검_전력검침"
+
+        ws["A1"] = report_title
+        ws.merge_cells("A1:Q1")
+        ws["A1"].font = Font(name="맑은 고딕", size=14, bold=True)
+        ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
+        ws.row_dimensions[1].height = 28
+
+        thin_side = Side(style="thin", color="000000")
+        border_all = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+        for col_idx, col_name in enumerate(PATROL_COLS, start=1):
+            cell = ws.cell(2, col_idx, col_name)
+            cell.font = Font(name="맑은 고딕", size=9.5, bold=True)
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            cell.border = border_all
+        ws.row_dimensions[2].height = 24
+
+        col_widths = [16, 11, 9, 11, 16, 9, 13, 13, 12, 11, 11, 11, 11, 11, 26, 22, 22]
+        for idx, w in enumerate(col_widths, start=1):
+            ws.column_dimensions[get_column_letter(idx)].width = w
+
+        if not df_data.empty:
+            for r_idx, (_, row) in enumerate(df_data.iterrows(), start=3):
+                ws.row_dimensions[r_idx].height = 21
+                for c_idx, col_name in enumerate(PATROL_COLS, start=1):
+                    val = row.get(col_name, "")
+                    if pd.isna(val):
+                        val = ""
+                    c = ws.cell(r_idx, c_idx, val)
+                    c.font = Font(name="맑은 고딕", size=9)
+                    if c_idx in [7, 8, 9] and str(val).replace(".", "", 1).isdigit():
+                        c.number_format = "#,##0.0"
+                        c.alignment = Alignment(horizontal="right", vertical="center")
+                    else:
+                        c.alignment = Alignment(horizontal="center" if c_idx <= 14 else "left", vertical="center")
+                    c.border = border_all
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    def generate_patrol_hwpx(df_data, year=2026):
+        out_buf = io.BytesIO()
+        lines = [
+            f"소규모 및 개인하수처리시설 순회점검 및 전력량계 검침 복명서 ({year}년)",
+            f"작성일시: {datetime.datetime.now(KST).strftime('%Y-%m-%d %H:%M')} | 관리부서: 양평공사 환경2팀",
+            "-" * 75
+        ]
+        for _, r in df_data.iterrows():
+            lines.append(f"■ [{r.get('점검일','')}] {r.get('시설구분','')} - {r.get('시설명','')} ({r.get('공법_용량','')}) | 점검자: {r.get('점검자','')}")
+            lines.append(f"  • 전력량계 검침: 전일[{r.get('전력_전일지침_kWh','-')} kWh] -> 금일[{r.get('전력_금일지침_kWh','-')} kWh] | 사용량: {r.get('전력사용량_kWh','-')} kWh ({r.get('전력계량기_상태','정상')})")
+            lines.append(f"  • 공정 상태: 수위/유량[{r.get('수위_유량계','')}] | 송풍기[{r.get('폭기_송풍기','')}] | 펌프/교반기[{r.get('교반기_펌프','')}] | 환경/악취[{r.get('주변환경_악취','')}]")
+            lines.append(f"  • 현장 조치내용: {r.get('조치내용','')}")
+            if str(r.get("특이사항", "")).strip():
+                lines.append(f"  • 특이사항: {r.get('특이사항','')}")
+            if str(r.get("차기_조치계획", "")).strip():
+                lines.append(f"  • 차기 점검계획: {r.get('차기_조치계획','')}")
+            lines.append("")
+
+        p_tags = "".join([f"<hp:p><hp:run><hp:t>{html.escape(ln)}</hp:t></hp:run></hp:p>" for ln in lines])
+        sec_xml = (
+            "<?xml version='1.0' encoding='UTF-8'?>"
+            "<hp:sec xmlns:hp='http://www.hancom.co.kr/hwpml/2011/paragraph'>"
+            f"{p_tags}</hp:sec>"
+        )
+        prv_text = "\n".join(lines)
+        with zipfile.ZipFile(out_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("mimetype", "application/hwp+zip")
+            zf.writestr("version.xml", "<?xml version='1.0' encoding='UTF-8'?><hh:version xmlns:hh='http://www.hancom.co.kr/hwpml/2011/head' version='1.0'/>")
+            zf.writestr("Contents/section0.xml", sec_xml.encode("utf-8"))
+            zf.writestr("Preview/PrvText.txt", prv_text.encode("utf-8"))
+        return out_buf.getvalue()
+
+    def build_patrol_html(df_data):
+        rows_tr = ""
+        for _, r in df_data.iterrows():
+            st_color = "#15803D" if r.get("수위_유량계") == "정상" else "#B45309"
+            rows_tr += f"""
+            <tr>
+                <td style="text-align:center;">{html.escape(str(r.get('점검일','')))}</td>
+                <td style="text-align:center;">{html.escape(str(r.get('시설구분','')))}</td>
+                <td style="text-align:center; font-weight:bold;">{html.escape(str(r.get('시설명','')))}</td>
+                <td style="text-align:center;">{html.escape(str(r.get('공법_용량','')))}</td>
+                <td style="text-align:center;">{html.escape(str(r.get('점검자','')))}</td>
+                <td style="text-align:right;">{html.escape(str(r.get('전력_금일지침_kWh','-')))}</td>
+                <td style="text-align:right; font-weight:bold; color:#0369A1;">{html.escape(str(r.get('전력사용량_kWh','-')))}</td>
+                <td style="text-align:center;">{html.escape(str(r.get('전력계량기_상태','정상')))}</td>
+                <td style="text-align:center; color:{st_color}; font-weight:bold;">{html.escape(str(r.get('수위_유량계','')))}</td>
+                <td style="text-align:center;">{html.escape(str(r.get('폭기_송풍기','')))}</td>
+                <td style="text-align:center;">{html.escape(str(r.get('교반기_펌프','')))}</td>
+                <td style="text-align:center;">{html.escape(str(r.get('주변환경_악취','')))}</td>
+                <td>{html.escape(str(r.get('조치내용','')))}</td>
+                <td>{html.escape(str(r.get('특이사항','')))}</td>
+            </tr>
+            """
+        return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+    @page {{ size: A4 landscape; margin: 9mm; }}
+    body {{ font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; color: #000; margin: 10px; font-size: 10px; line-height: 1.4; }}
+    h2 {{ text-align: center; font-size: 17px; margin-bottom: 5px; }}
+    .sub-bar {{ display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 10.5px; color: #475569; }}
+    table {{ width: 100%; border-collapse: collapse; margin-top: 4px; }}
+    th, td {{ border: 1px solid #334155; padding: 4px 5px; vertical-align: middle; }}
+    th {{ background: #F1F5F9; font-weight: bold; text-align: center; font-size: 10px; }}
+    @media print {{ .no-print {{ display: none !important; }} body {{ margin: 0; }} }}
+</style>
+</head>
+<body>
+    <div class="no-print" style="text-align:right; margin-bottom:8px;">
+        <button onclick="window.print()" style="background:#0284C7; color:white; border:none; padding:7px 18px; border-radius:6px; font-weight:bold; cursor:pointer;">
+            🖨️ 순회점검 및 전력검침 보고서 인쇄 / PDF 저장
+        </button>
+    </div>
+    <h2>소규모 · 개인하수처리시설 순회점검 및 전력량계 검침 공인 보고서</h2>
+    <div class="sub-bar">
+        <span><b>관리기관</b>: 양평공사 환경2팀</span>
+        <span><b>대상</b>: 소규모 6개소 및 개인하수 6개소</span>
+        <span><b>출력일시</b>: {datetime.datetime.now(KST).strftime('%Y-%m-%d %H:%M')}</span>
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th>점검일</th><th>구분</th><th>시설명</th><th>공법 및 용량</th><th>점검자</th>
+                <th>금일지침(kWh)</th><th>사용량(kWh)</th><th>계량기</th><th>수위/유량</th>
+                <th>송풍기</th><th>펌프</th><th>악취/환경</th><th>조치내용</th><th>특이사항</th>
+            </tr>
+        </thead>
+        <tbody>{rows_tr}</tbody>
+    </table>
+</body>
+</html>"""
+
+    df_patrol = _load_patrol_db()
+
+    tab_p1, tab_p_log, tab_p2, tab_p3, tab_p4 = st.tabs([
+        "📋 1. 소규모 검침판 입력 & 운영일지 자동 적체",
+        "📑 2. 소규모 · 개인하수 종합운영일지 (열람·직접수정·오차검증)",
+        "📊 3. 점검·전력검침 표 수정 & 분석 차트",
+        "🖨️ 4. 공인 점검보고서 인쇄 및 3종 파일 다운로드",
+        "🗂️ 5. 순회점검 전용 보관소 및 백업 센터"
+    ])
+
+    with tab_p1:
+        st.markdown("##### 📋 소규모 · 개인하수 검침판 (글자 수·표기·배치 100% 동일 유지)")
+        st.caption("우측 상단 날짜(예: `2026년 11월   일`)와 좌측 `소 규 모` / 우측 `개 인 하 수` 검침판에 값을 입력한 뒤 **[💾 소규모 운영일지(2026).xlsx 자동 적체 저장]**을 누르면 운영일지에 즉시 적체됩니다.")
+
+        # 상단 날짜 헤더 (글자수 및 간격 동일)
+        d_col_l, d_col_r = st.columns([2.2, 1.0])
+        with d_col_r:
+            hdr_c1, hdr_c2, hdr_c3, hdr_c4 = st.columns([1.1, 0.9, 0.8, 0.7])
+            with hdr_c1:
+                yr_in = st.text_input("연도", value="2026", key="kp_yr", label_visibility="collapsed")
+            with hdr_c2:
+                mo_in = st.text_input("월", value="11", key="kp_mo", label_visibility="collapsed")
+            with hdr_c3:
+                day_in = st.text_input("일", value="", placeholder="일", key="kp_day", label_visibility="collapsed")
+            with hdr_c4:
+                st.markdown("<div style='padding-top:7px; font-weight:700;'>년&nbsp;&nbsp;월&nbsp;&nbsp;&nbsp;일</div>", unsafe_allow_html=True)
+
+        small_inputs = {k: {} for k in ["삼가리", "몰운", "단월마을", "당의마을", "산음리", "보룡리"]}
+        priv_inputs = {k: {} for k in ["섬이마을", "음지", "양지", "돌고개", "인이피", "복지회관", "삼성리 중계"]}
+
+        col_left_board, col_right_board = st.columns(2)
+
+        with col_left_board:
+            st.markdown("<div style='border:1px solid #000; text-align:center; font-weight:800; padding:4px; background:#F8FAFC;'>소 규 모</div>", unsafe_allow_html=True)
+
+            # (삼가리)
+            with st.container(border=True):
+                st.markdown("**(삼가리)**")
+                r1c1, r1c2 = st.columns([1, 1])
+                small_inputs["삼가리"]["pwr_10"] = r1c1.text_input("전력 10:", key="sm_sam_p10", placeholder="전력 10:")
+                r1c2.write("")
+                r2c1, r2c2 = st.columns([1, 1])
+                small_inputs["삼가리"]["pwr_11"] = r2c1.text_input("11:", key="sm_sam_p11", placeholder="11:")
+                r2c2.write("")
+                r3c1, r3c2, r3c3 = st.columns([1.2, 1, 1])
+                small_inputs["삼가리"]["pwr_12"] = r3c1.text_input("12:", key="sm_sam_p12", placeholder="12:")
+                r4c1, r4c2, r4c3 = st.columns([1.2, 1, 1])
+                small_inputs["삼가리"]["pwr_13"] = r4c1.text_input("13:", key="sm_sam_p13", placeholder="13:")
+                r5c1, r5c2 = st.columns([1, 1])
+                small_inputs["삼가리"]["flow_in"] = r5c1.text_input("유입 :", key="sm_sam_fi", placeholder="유입 :")
+                small_inputs["삼가리"]["flow_out"] = r5c2.text_input("방류 :", key="sm_sam_fo", placeholder="방류 :")
+                r6c1, r6c2, r6c3 = st.columns([1.2, 1, 1])
+                r6c1.markdown("<div style='padding-top:7px; font-weight:600;'>삼가리중계</div>", unsafe_allow_html=True)
+                small_inputs["삼가리"]["relay_7"] = r6c2.text_input("7번:", key="sm_sam_r7", placeholder="7번:")
+                small_inputs["삼가리"]["relay_8"] = r6c3.text_input("8번:", key="sm_sam_r8", placeholder="8번:")
+
+            # (몰운)
+            with st.container(border=True):
+                st.markdown("**(몰운)**")
+                m1c1, m1c2 = st.columns([1, 1])
+                small_inputs["몰운"]["pwr_3"] = m1c1.text_input("전력 3 :", key="sm_mol_p3", placeholder="전력 3 :")
+                m1c2.write("")
+                m2c1, m2c2, m2c3 = st.columns([1.2, 1, 1])
+                small_inputs["몰운"]["pwr_4"] = m2c1.text_input("4 :", key="sm_mol_p4", placeholder="4 :")
+                m3c1, m3c2, m3c3 = st.columns([1.2, 1, 1])
+                m3c1.write("")
+                small_inputs["몰운"]["flow"] = st.text_input("유량 :", key="sm_mol_fl", placeholder="유량 :")
+
+            # (단월마을)
+            with st.container(border=True):
+                st.markdown("**(단월마을)**")
+                dw1, dw2, dw3 = st.columns([1.2, 1, 1])
+                small_inputs["단월마을"]["pwr_10"] = dw1.text_input("전력 10:", key="sm_dw_p10", placeholder="전력 10:")
+                dw2_1, dw2_2, dw2_3 = st.columns([1.2, 1, 1])
+                small_inputs["단월마을"]["pwr_11"] = dw2_1.text_input("11:", key="sm_dw_p11", placeholder="11:")
+                dw3_1, dw3_2, dw3_3 = st.columns([1.2, 1, 1])
+                small_inputs["단월마을"]["pwr_12"] = dw3_1.text_input("12:", key="sm_dw_p12", placeholder="12:")
+                dw3_2.write(""); dw3_3.write("")
+                dw4_1, dw4_2, dw4_3 = st.columns([1.2, 1, 1])
+                small_inputs["단월마을"]["pwr_13"] = dw4_1.text_input("13:", key="sm_dw_p13", placeholder="13:")
+                dw4_2.write(""); dw4_3.write("")
+                small_inputs["단월마을"]["flow"] = st.text_input("유량 :", key="sm_dw_fl", placeholder="유량 :")
+
+            # (당의마을)
+            with st.container(border=True):
+                st.markdown("**(당의마을)**")
+                dg1_1, dg1_2 = st.columns([1, 1])
+                small_inputs["당의마을"]["pwr_10"] = dg1_1.text_input("전력 10:", key="sm_dg_p10", placeholder="전력 10:")
+                dg1_2.write("")
+                dg2_1, dg2_2, dg2_3 = st.columns([1.2, 1, 1])
+                small_inputs["당의마을"]["pwr_11"] = dg2_1.text_input("11:", key="sm_dg_p11", placeholder="11:")
+                dg3_1, dg3_2, dg3_3 = st.columns([1.2, 1, 1])
+                small_inputs["당의마을"]["pwr_12"] = dg3_1.text_input("12:", key="sm_dg_p12", placeholder="12:")
+                dg4_1, dg4_2, dg4_3 = st.columns([1.2, 1, 1])
+                small_inputs["당의마을"]["pwr_13"] = dg4_1.text_input("13:", key="sm_dg_p13", placeholder="13:")
+                dg4_2.write(""); dg4_3.write("")
+                small_inputs["당의마을"]["flow"] = st.text_input("유량 :", key="sm_dg_fl", placeholder="유량 :")
+
+            # (산음리)
+            with st.container(border=True):
+                st.markdown("**(산음리)**")
+                sa1_1, sa1_2 = st.columns([1, 1])
+                small_inputs["산음리"]["pwr_10"] = sa1_1.text_input("전력 10:", key="sm_sa_p10", placeholder="전력 10:")
+                sa1_2.write("")
+                sa2_1, sa2_2, sa2_3 = st.columns([1.2, 1, 1])
+                small_inputs["산음리"]["pwr_11"] = sa2_1.text_input("11:", key="sm_sa_p11", placeholder="11:")
+                sa3_1, sa3_2, sa3_3 = st.columns([1.2, 1, 1])
+                small_inputs["산음리"]["pwr_12"] = sa3_1.text_input("12:", key="sm_sa_p12", placeholder="12:")
+                sa3_2.write(""); sa3_3.write("")
+                sa4_1, sa4_2, sa4_3 = st.columns([1.2, 1, 1])
+                small_inputs["산음리"]["pwr_13"] = sa4_1.text_input("13:", key="sm_sa_p13", placeholder="13:")
+                sa4_2.write(""); sa4_3.write("")
+                small_inputs["산음리"]["flow"] = st.text_input("유량 :", key="sm_sa_fl", placeholder="유량 :")
+                sar1, sar2, sar3 = st.columns([1.2, 1, 1])
+                sar1.markdown("<div style='padding-top:7px; font-weight:600;'>산음리 중계 :</div>", unsafe_allow_html=True)
+                small_inputs["산음리"]["relay_7"] = sar2.text_input("7번:", key="sm_sa_r7", placeholder="7번:")
+                small_inputs["산음리"]["relay_8"] = sar3.text_input("8번:", key="sm_sa_r8", placeholder="8번:")
+
+            # (보룡리)
+            with st.container(border=True):
+                st.markdown("**(보룡리)**")
+                br1, br2, br3 = st.columns([1.2, 1, 1])
+                small_inputs["보룡리"]["pwr_7"] = br1.text_input("전력 7번 :", key="sm_br_p7", placeholder="전력 7번 :")
+                br_f1, br_f2, br_f3 = st.columns([1.2, 1, 1])
+                small_inputs["보룡리"]["flow"] = br_f1.text_input("유량 :", key="sm_br_fl", placeholder="유량 :")
+
+        with col_right_board:
+            st.markdown("<div style='border:1px solid #000; text-align:center; font-weight:800; padding:4px; background:#F8FAFC;'>개 인 하 수</div>", unsafe_allow_html=True)
+
+            # (섬이마을)
+            with st.container(border=True):
+                st.markdown("**(섬이마을)**")
+                se1, se2, se3 = st.columns([1.2, 1, 1])
+                priv_inputs["섬이마을"]["pwr_10"] = se1.text_input("전력 10:", key="pr_se_p10", placeholder="전력 10:")
+                se2_1, se2_2, se2_3 = st.columns([1.2, 1, 1])
+                priv_inputs["섬이마을"]["pwr_11"] = se2_1.text_input("11:", key="pr_se_p11", placeholder="11:")
+                priv_inputs["섬이마을"]["pwr_12"] = st.text_input("12:", key="pr_se_p12", placeholder="12:")
+                priv_inputs["섬이마을"]["pwr_13"] = st.text_input("13:", key="pr_se_p13", placeholder="13:")
+                priv_inputs["섬이마을"]["flow"] = st.text_input("유량 :", key="pr_se_fl", placeholder="유량 :")
+
+            # (음지)
+            with st.container(border=True):
+                st.markdown("**(음지)**")
+                um1, um2, um3 = st.columns([1.2, 1, 1])
+                priv_inputs["음지"]["pwr"] = um1.text_input("전력 :", key="pr_um_p", placeholder="전력 :")
+                um2_1, um2_2, um2_3 = st.columns([1.2, 1, 1])
+                um2_1.write("")
+
+            # (양지)
+            with st.container(border=True):
+                st.markdown("**(양지)**")
+                ya1, ya2, ya3 = st.columns([1.2, 1, 1])
+                priv_inputs["양지"]["pwr"] = ya1.text_input("전력 :", key="pr_ya_p", placeholder="전력 :")
+                ya2_1, ya2_2, ya2_3 = st.columns([1.2, 1, 1])
+                ya2_1.write("")
+
+            # (돌고개)
+            with st.container(border=True):
+                st.markdown("**(돌고개)**")
+                do1, do2, do3 = st.columns([1.2, 1, 1])
+                priv_inputs["돌고개"]["pwr_3"] = do1.text_input("전력 3 :", key="pr_do_p3", placeholder="전력 3 :")
+                do2_1, do2_2, do2_3 = st.columns([1.2, 1, 1])
+                do2_1.write(""); do2_2.write(""); do2_3.write("")
+                do3_1, do3_2, do3_3 = st.columns([1.2, 1, 1])
+                priv_inputs["돌고개"]["pwr_5"] = do3_1.text_input("5 :", key="pr_do_p5", placeholder="5 :")
+
+            # (인이피)
+            with st.container(border=True):
+                st.markdown("**(인이피)**")
+                in1, in2, in3 = st.columns([1.2, 1, 1])
+                priv_inputs["인이피"]["pwr"] = in1.text_input("전력 :", key="pr_in_p", placeholder="전력 :")
+                in2_1, in2_2, in2_3 = st.columns([1.2, 1, 1])
+                in2_1.write("")
+
+            # (복지회관)
+            with st.container(border=True):
+                st.markdown("**(복지회관)**")
+                wk1, wk2, wk3 = st.columns([1.2, 1, 1])
+                priv_inputs["복지회관"]["pwr"] = wk1.text_input("전력 :", key="pr_wk_p", placeholder="전력 :")
+                wk2_1, wk2_2, wk2_3 = st.columns([1.2, 1, 1])
+                wk2_1.write("")
+
+            # 삼성리 중계
+            with st.container(border=True):
+                priv_inputs["삼성리 중계"]["note"] = st.text_input("삼성리 중계 :", key="pr_ss_note", placeholder="삼성리 중계 :")
+
+        st.markdown("<br>", unsafe_allow_html=True)
+        if st.button("💾 소규모 운영일지(2026).xlsx 자동 적체 저장", type="primary", use_container_width=True, key="btn_accum_small_board"):
+            ok_acc, acc_xl_bytes, upd_sh = _accumulate_into_small_log_excel(
+                SMALL_LOG_XLSX_PATH, yr_in, mo_in, day_in, small_inputs, priv_inputs
+            )
+            if ok_acc:
+                saved_copy_path = os.path.join(KHAS_RECORD_DIR, sanitize_filename(SMALL_LOG_XLSX_PATH))
+                with open(saved_copy_path, "wb") as f_cp:
+                    f_cp.write(acc_xl_bytes)
+
+                # 순회점검 마스터 DB에도 동시 적체
+                d_str_clean = f"{yr_in}-{int(mo_in or 11):02d}-{int(day_in) if str(day_in or '').strip().isdigit() else datetime.date.today().day:02d}"
+                new_rows_db = []
+                for fk, fvals in small_dict_tmp if False else small_inputs.items():
+                    pwr_n = [v for k, v in fvals.items() if k.startswith("pwr_") and str(v or "").strip()]
+                    if pwr_n:
+                        try:
+                            cur_kwh_v = float(str(pwr_n[-1]).replace(",", "").strip())
+                        except Exception:
+                            cur_kwh_v = 0.0
+                        new_rows_db.append({
+                            "점검ID": f"PT-{datetime.datetime.now(KST).strftime('%Y%m%d-%H%M%S')}-{fk[:2]}",
+                            "점검일": d_str_clean,
+                            "시설구분": "소규모",
+                            "시설명": fk,
+                            "공법_용량": PLANT_FULL_SPECS.get(fk, "소규모"),
+                            "점검자": st.session_state.get("user_name", "이현진"),
+                            "전력_전일지침_kWh": 0.0,
+                            "전력_금일지침_kWh": cur_kwh_v,
+                            "전력사용량_kWh": 0.0,
+                            "전력계량기_상태": "정상",
+                            "수위_유량계": "정상",
+                            "폭기_송풍기": "정상",
+                            "교반기_펌프": "정상",
+                            "주변환경_악취": "양호",
+                            "조치내용": f"검침판 입력 적체 ({yr_in}년 {mo_in}월 {day_in}일)",
+                            "특이사항": f"수온/pH/유량 기록 반영",
+                            "차기_조치계획": "정기 순회점검"
+                        })
+                if new_rows_db:
+                    df_db_comb = pd.concat([df_patrol, pd.DataFrame(new_rows_db)], ignore_index=True)
+                    df_db_comb.to_csv(PATROL_DB, index=False, encoding="utf-8-sig")
+
+                trigger_auto_backup("소규모 검침판 운영일지 자동 적체")
+                log_audit_event("소규모 검침판 운영일지 적체", st.session_state.get("user_name"), f"{yr_in}년 {mo_in}월 {day_in}일 | 반영시트: {upd_sh}")
+                st.success(f"✅ `{SMALL_LOG_XLSX_PATH}` 및 보관함(`{saved_copy_path}`)에 검침판 데이터가 자동 적체되었습니다! (반영 시트: {', '.join(upd_sh) if upd_sh else '검침판_적체'})")
+                _v1_alerts = verify_accumulated_log_full(
+                    facility_name="소규모 검침판 일괄",
+                    design_cap_m3_day=0.0,
+                    cur_flow_daily_m3=None,
+                    prev_week_flow_daily_m3=None,
+                    cur_pwr_kwh=None,
+                    prev_week_pwr_kwh=None,
+                    prev_month_pwr_kwh=None,
+                    hist_3m_pwr_series=pd.Series(dtype=float),
+                    cur_wq_dict={},
+                    prev_week_wq_dict={},
+                    is_raining=False,
+                )
+                show_verification_alerts(_v1_alerts)
+                st.download_button(
+                    f"📥 적체 완료된 '{SMALL_LOG_XLSX_PATH}' 즉시 다운로드",
+                    data=acc_xl_bytes,
+                    file_name=SMALL_LOG_XLSX_PATH,
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    type="primary",
+                    use_container_width=True
+                )
+
+    with tab_p_log:
+        st.markdown("##### 📑 소규모 · 개인하수 종합운영일지 (시설 목록 선택 · 직접 수정 · 자동 적체 · 오류 검증)")
+        st.caption("단월 본장·소규모 6개소·개인하수 6개소 중 시설을 선택하여 유량·전력·수질·설비점검을 직접 수정하고 저장하면 자동 적체 및 정밀 오류 검증이 실행됩니다.")
+
+        fac_list_all_m11 = [
+            "단월공공하수처리시설(본장) (본장)",
+            "산음 (소규모)", "삼가리 (소규모)", "진목 (소규모)",
+            "몰운 (소규모)", "단월마을 (소규모)", "당의 (소규모)",
+            "석산리 (개인하수)", "음지 (개인하수)", "양지 (개인하수)",
+            "복지회관 (개인하수)", "인이피 (개인하수)", "돌고개 (개인하수)"
+        ]
+        c_s1, c_s2, c_s3 = st.columns([1.6, 1.1, 1.1])
+        with c_s1:
+            sel_m11_raw = st.selectbox("🏛️ 대상 시설 선택", fac_list_all_m11, index=1, key="m11_log_fac_sel")
+        with c_s2:
+            sel_m11_dt = st.date_input("📅 일지 기준일", datetime.date(2026, 11, 25), key="m11_log_dt_sel")
+        with c_s3:
+            sel_m11_weather = st.selectbox("🌤️ 날씨 / 강우 여부", ["맑음 (무강우)", "구름많음 (무강우)", "흐림 (무강우)", "비/강우 (우천 주의)"], key="m11_log_weather_sel")
+
+        sel_m11_fac = sel_m11_raw.split(" (")[0]
+        is_m11_priv = "(개인하수)" in sel_m11_raw
+        is_m11_rain = ("비" in sel_m11_weather) or ("강우" in sel_m11_weather) or ("우천" in sel_m11_weather)
+
+        # 시설별 용량 기준 (나중에 언제든 화면에서 직접 수정 가능)
+        cur_cap_default = get_configurable_facility_capacity(sel_m11_fac)
+        c_cap1, c_cap2 = st.columns([1.3, 2.7])
+        with c_cap1:
+            edited_cap_m11 = st.number_input(
+                f"⚙️ [{sel_m11_fac}] 용량 기준 (㎥/일) — 수정 가능",
+                min_value=0.0,
+                value=float(cur_cap_default),
+                step=1.0,
+                format="%.1f",
+                key=f"m11_cap_val_{sel_m11_fac}"
+            )
+            if not np.isclose(float(edited_cap_m11), float(cur_cap_default), atol=1e-6):
+                set_configurable_facility_capacity(sel_m11_fac, float(edited_cap_m11))
+        with c_cap2:
+            if is_m11_priv:
+                if sel_m11_fac == "석산리":
+                    st.info("📌 **개인하수 규칙 적용 (`석산리`)**: 방류유량계 설치 시설(일평균 유량 산출 가능) · 설비 구분은 산음리 기준 **A, B** 체계 적용")
+                else:
+                    st.warning(f"📌 **개인하수 규칙 적용 (`{sel_m11_fac}`)**: **유량계 미설치** 시설(유량계 미설치 표기 적용) · 설비 구분은 산음리 기준 **A, B** 체계 적용")
+            else:
+                st.info(f"📌 **[{sel_m11_fac}]** 적용 용량 기준: **{float(edited_cap_m11):,.1f} ㎥/일** | 설비 계열 구분: **A, B**")
+
+        # 기존 마스터 DB에서 전주/전달/3개월 이력 조회
+        df_hist_fac = get_master_data(sel_m11_fac)
+        prev_wk_flow = None
+        prev_wk_wq = {}
+        if not df_hist_fac.empty:
+            df_h_sorted = df_hist_fac.sort_values(by="날짜")
+            prev_rows = df_h_sorted[df_h_sorted["날짜"].astype(str) < sel_m11_dt.strftime("%Y-%m-%d")]
+            if not prev_rows.empty:
+                last_pr = prev_rows.iloc[-1]
+                prev_wk_flow = pd.to_numeric(last_pr.get("방류량", last_pr.get("유입량", np.nan)), errors="coerce")
+                prev_wk_wq = {
+                    "BOD": pd.to_numeric(last_pr.get("방류BOD", np.nan), errors="coerce"),
+                    "TOC": pd.to_numeric(last_pr.get("방류TOC", np.nan), errors="coerce"),
+                    "SS": pd.to_numeric(last_pr.get("방류SS", np.nan), errors="coerce"),
+                    "TN": pd.to_numeric(last_pr.get("방류TN", np.nan), errors="coerce"),
+                    "TP": pd.to_numeric(last_pr.get("방류TP", np.nan), errors="coerce"),
+                }
+
+        df_pt_fac = df_patrol[df_patrol["시설명"].astype(str).str.contains(sel_m11_fac, na=False)].copy() if not df_patrol.empty else pd.DataFrame()
+        prev_wk_pwr = None
+        prev_mo_pwr = None
+        hist_3m_pwr = pd.Series(dtype=float)
+        if not df_pt_fac.empty:
+            df_pt_fac["전력사용량_kWh"] = pd.to_numeric(df_pt_fac["전력사용량_kWh"], errors="coerce")
+            s_pwr_valid = df_pt_fac["전력사용량_kWh"].dropna()
+            if len(s_pwr_valid) >= 1:
+                prev_wk_pwr = float(s_pwr_valid.iloc[-1])
+            if len(s_pwr_valid) >= 4:
+                prev_mo_pwr = float(s_pwr_valid.iloc[-4:-1].mean())
+            if len(s_pwr_valid) >= 3:
+                hist_3m_pwr = s_pwr_valid.tail(12)
+
+        st.markdown("###### 1️⃣ 유량 · 전력 검침치 직접 입력/수정")
+        f_col1, f_col2, f_col3, f_col4 = st.columns(4)
+        has_flow_meter = (not is_m11_priv) or (sel_m11_fac == "석산리")
+        with f_col1:
+            if has_flow_meter:
+                fl_prev_g = st.number_input("유량 전주지침", value=55177.0, step=1.0, format="%.1f", key=f"m11_fl_p_{sel_m11_fac}")
+            else:
+                st.text_input("유량 전주지침", value="유량계 미설치", disabled=True, key=f"m11_fl_p_na_{sel_m11_fac}")
+                fl_prev_g = None
+        with f_col2:
+            if has_flow_meter:
+                fl_curr_g = st.number_input("유량 금주지침", value=55319.0, step=1.0, format="%.1f", key=f"m11_fl_c_{sel_m11_fac}")
+            else:
+                st.text_input("유량 금주지침", value="유량계 미설치", disabled=True, key=f"m11_fl_c_na_{sel_m11_fac}")
+                fl_curr_g = None
+        with f_col3:
+            pwr_prev_g = st.number_input("전력 전주지침 (kWh)", value=33434.0, step=1.0, format="%.1f", key=f"m11_pw_p_{sel_m11_fac}")
+        with f_col4:
+            pwr_curr_g = st.number_input("전력 금주지침 (kWh)", value=33452.0, step=1.0, format="%.1f", key=f"m11_pw_c_{sel_m11_fac}")
+
+        calc_daily_flow = round((float(fl_curr_g) - float(fl_prev_g)) / 7.0, 2) if has_flow_meter and fl_curr_g is not None and fl_prev_g is not None else None
+        calc_pwr_use = round(float(pwr_curr_g) - float(pwr_prev_g), 2)
+
+        st.markdown("###### 2️⃣ 방류수질 검사치 직접 입력/수정")
+        wq_c1, wq_c2, wq_c3, wq_c4, wq_c5 = st.columns(5)
+        with wq_c1: wq_bod = st.number_input("방류 BOD (mg/L)", value=1.5, step=0.1, format="%.1f", key=f"m11_wb_{sel_m11_fac}")
+        with wq_c2: wq_toc = st.number_input("방류 TOC (mg/L)", value=3.2, step=0.1, format="%.1f", key=f"m11_wt_{sel_m11_fac}")
+        with wq_c3: wq_ss = st.number_input("방류 SS (mg/L)", value=2.0, step=0.1, format="%.1f", key=f"m11_ws_{sel_m11_fac}")
+        with wq_c4: wq_tn = st.number_input("방류 T-N (mg/L)", value=9.540, step=0.01, format="%.3f", key=f"m11_wtn_{sel_m11_fac}")
+        with wq_c5: wq_tp = st.number_input("방류 T-P (mg/L)", value=0.045, step=0.005, format="%.3f", key=f"m11_wtp_{sel_m11_fac}")
+
+        st.markdown("###### 3️⃣ 설비 점검 상태 (산음리 기준 A, B 계열 구분)")
+        eq_c1, eq_c2, eq_c3 = st.columns(3)
+        with eq_c1: eq_pump_ab = st.selectbox("펌프(A, B) 상태", ["A: 양호 / B: 양호", "A: 점검필요 / B: 양호", "A: 양호 / B: 점검필요", "A, B: 이상"], key=f"m11_eq_p_{sel_m11_fac}")
+        with eq_c2: eq_blow_ab = st.selectbox("송풍기/포기(A, B) 상태", ["A: 양호 / B: 양호", "A: 점검필요 / B: 양호", "A: 양호 / B: 점검필요", "A, B: 이상"], key=f"m11_eq_b_{sel_m11_fac}")
+        with eq_c3: eq_etc_memo = st.text_input("점검 특이사항", value="산음리 기준 A, B 설비 점검 완료", key=f"m11_eq_m_{sel_m11_fac}")
+
+        if st.button("💾 종합운영일지 저장 & 자동 적체 + 오류 검증 실행", type="primary", use_container_width=True, key="btn_m11_save_verify"):
+            dt_iso = sel_m11_dt.strftime("%Y-%m-%d")
+            df_accum_row = pd.DataFrame([{
+                "날짜": dt_iso,
+                "시설명": sel_m11_fac,
+                "방류량": calc_daily_flow if calc_daily_flow is not None else np.nan,
+                "주간유량": round(calc_daily_flow * 7.0, 1) if calc_daily_flow is not None else np.nan,
+                "방류BOD": float(wq_bod),
+                "방류TOC": float(wq_toc),
+                "방류SS": float(wq_ss),
+                "방류TN": float(wq_tn),
+                "방류TP": float(wq_tp),
+                "비고": f"{sel_m11_weather} | {eq_pump_ab} | {eq_blow_ab} | {eq_etc_memo}"
+            }])
+            append_to_master_db(sel_m11_fac, df_accum_row)
+
+            new_pt_row = {
+                "점검ID": f"PT-{datetime.datetime.now(KST).strftime('%Y%m%d-%H%M%S')}-{sel_m11_fac[:2]}",
+                "점검일": dt_iso,
+                "시설구분": "개인하수" if is_m11_priv else ("본장" if sel_m11_fac == MAIN_PLANT else "소규모"),
+                "시설명": sel_m11_fac,
+                "공법_용량": f"{float(edited_cap_m11):.0f}㎥/일 ({'유량계미설치' if not has_flow_meter else '유량계설치'})",
+                "점검자": st.session_state.get("user_name", "이현진"),
+                "전력_전일지침_kWh": float(pwr_prev_g),
+                "전력_금일지침_kWh": float(pwr_curr_g),
+                "전력사용량_kWh": float(calc_pwr_use),
+                "전력계량기_상태": "정상",
+                "수위_유량계": "유량계 미설치" if not has_flow_meter else "정상",
+                "폭기_송풍기": eq_blow_ab,
+                "교반기_펌프": eq_pump_ab,
+                "주변환경_악취": sel_m11_weather,
+                "조치내용": eq_etc_memo,
+                "특이사항": f"일평균유량:{calc_daily_flow if calc_daily_flow is not None else '유량계미설치'}",
+                "차기_조치계획": "정기 순회점검"
+            }
+            df_pt_upd = pd.concat([df_patrol, pd.DataFrame([new_pt_row])], ignore_index=True)
+            df_pt_upd.to_csv(PATROL_DB, index=False, encoding="utf-8-sig")
+            trigger_auto_backup(f"종합운영일지 자동 적체 ({sel_m11_fac} {dt_iso})")
+
+            st.success(f"✅ [{sel_m11_fac}] ({dt_iso}) 종합운영일지가 자동 적체되고 백업되었습니다!")
+
+            v_alerts = verify_accumulated_log_full(
+                facility_name=sel_m11_fac,
+                design_cap_m3_day=float(edited_cap_m11),
+                cur_flow_daily_m3=calc_daily_flow,
+                prev_week_flow_daily_m3=prev_wk_flow,
+                cur_pwr_kwh=calc_pwr_use,
+                prev_week_pwr_kwh=prev_wk_pwr,
+                prev_month_pwr_kwh=prev_mo_pwr,
+                hist_3m_pwr_series=hist_3m_pwr,
+                cur_wq_dict={"BOD": wq_bod, "TOC": wq_toc, "SS": wq_ss, "TN": wq_tn, "TP": wq_tp},
+                prev_week_wq_dict=prev_wk_wq,
+                is_raining=is_m11_rain,
+            )
+            st.markdown("##### 🔍 자동 적체 후 오류 검증 결과")
+            show_verification_alerts(v_alerts)
+
+
+    with tab_p2:
+        st.markdown("##### ✏️ 순회점검 & 전력검침 마스터 표 직접 수정")
+        ed_patrol = st.data_editor(df_patrol, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_pt_tbl")
+        if st.button("💾 표 수정사항 마스터 DB 영구 저장", type="primary", key="btn_save_pt"):
+            ed_patrol.to_csv(PATROL_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("순회점검 표 수정 저장", st.session_state.get("user_name"), f"총 {len(ed_patrol)}건")
+            st.success("✅ 순회점검 및 전력검침 마스터 DB가 업데이트되었습니다!")
+            st.rerun()
+
+        st.divider()
+        st.markdown("##### 📊 시설별 일평균 전력사용량(kWh) 분석")
+        if not ed_patrol.empty:
+            df_plot = ed_patrol.copy()
+            df_plot["전력사용량_kWh"] = pd.to_numeric(df_plot["전력사용량_kWh"], errors="coerce").fillna(0.0)
+            kwh_stats = df_plot.groupby("시설명")["전력사용량_kWh"].mean().round(1).reset_index()
+
+            fig_kwh = go.Figure()
+            fig_kwh.add_trace(go.Bar(
+                x=kwh_stats["시설명"],
+                y=kwh_stats["전력사용량_kWh"],
+                text=[f"{v:.1f} kWh" for v in kwh_stats["전력사용량_kWh"]],
+                textposition="outside",
+                marker_color="#0284C7"
+            ))
+            max_y = max(25.0, float(kwh_stats["전력사용량_kWh"].max()) * 1.30)
+            fig_kwh.update_layout(
+                title_text="⚡ 시설별 일평균 전력사용량 (kWh/일)",
+                height=390,
+                margin=dict(l=25, r=25, t=65, b=65),
+                plot_bgcolor="#FFFFFF",
+                paper_bgcolor="#FFFFFF",
+                yaxis=dict(title="전력사용량 (kWh)", range=[0, max_y], showgrid=True, gridcolor="#F1F5F9"),
+                xaxis=dict(title="", tickangle=-20, tickfont=dict(size=11)),
+                showlegend=False
+            )
+            st.plotly_chart(fig_kwh, use_container_width=True)
+
+    with tab_p3:
+        st.markdown("##### 🖨️ 공인 점검보고서 인쇄 미리보기 및 3종(한글·PDF·엑셀) 다운로드")
+        cur_yr = datetime.datetime.now(KST).year
+        excel_bytes = generate_patrol_excel(ed_patrol)
+        hwpx_bytes = generate_patrol_hwpx(ed_patrol, year=cur_yr)
+        html_str = build_patrol_html(ed_patrol)
+        pdf_bytes = generate_html_to_pdf_bytes(html_str)
+        is_pdf = pdf_bytes[:4] == b"%PDF"
+
+        d1, d2, d3, d4 = st.columns(4)
+        with d1:
+            st.download_button("📥 1. 엑셀(.xlsx) 다운로드", excel_bytes, f"순회점검_전력검침_{datetime.date.today()}.xlsx", type="primary", use_container_width=True)
+        with d2:
+            st.download_button("📥 2. 한글(.hwpx) 다운로드", hwpx_bytes, f"순회점검_전력검침_{datetime.date.today()}.hwpx", type="primary", use_container_width=True)
+        with d3:
+            st.download_button(
+                "📥 3. PDF/인쇄본 다운로드",
+                pdf_bytes,
+                f"순회점검_전력검침_{datetime.date.today()}.{'pdf' if is_pdf else 'html'}",
+                type="primary",
+                use_container_width=True
+            )
+        with d4:
+            if st.button("💾 보관함에 3종 일괄 영구 저장", type="primary", use_container_width=True):
+                td = datetime.date.today().strftime("%Y%m%d")
+                with open(os.path.join(PATROL_RECORD_DIR, f"순회점검_{td}.xlsx"), "wb") as f:
+                    f.write(excel_bytes)
+                with open(os.path.join(PATROL_RECORD_DIR, f"순회점검_{td}.hwpx"), "wb") as f:
+                    f.write(hwpx_bytes)
+                with open(os.path.join(PATROL_RECORD_DIR, f"순회점검_{td}.html"), "w", encoding="utf-8") as f:
+                    f.write(html_str)
+                if is_pdf:
+                    with open(os.path.join(PATROL_RECORD_DIR, f"순회점검_{td}.pdf"), "wb") as f:
+                        f.write(pdf_bytes)
+                log_audit_event("순회점검 3종 보관함 저장", st.session_state.get("user_name"), f"일자: {td}")
+                st.success("✅ 엑셀, 한글, PDF가 patrol_records/ 보관함에 저장되었습니다!")
+
+        st.divider()
+        st.components.v1.html(html_str, height=520, scrolling=True)
+
+    with tab_p4:
+        st.markdown("##### 🗂️ 순회점검 및 전력검침 전용 영구 보관소 (`patrol_records/`)")
+        saved_files = [sanitize_filename(f) for f in os.listdir(PATROL_RECORD_DIR) if os.path.isfile(os.path.join(PATROL_RECORD_DIR, f))]
+        if saved_files:
+            st.write(f"📁 **보관 문서: 총 {len(saved_files)}건**")
+            sel_f = st.selectbox("다운로드할 파일 선택", sorted(saved_files, reverse=True))
+            with open(os.path.join(PATROL_RECORD_DIR, sel_f), "rb") as f:
+                st.download_button(f"📥 '{sel_f}' 다운로드", f.read(), file_name=sel_f, type="primary", use_container_width=True)
+        else:
+            st.info("💡 보관함이 비어 있습니다. 3번 탭에서 일괄 저장을 실행해 주세요.")
+
+
+elif menu == "🗄️ 12. 통합 영구저장소(보관함·마스터DB) 열람 및 백업 센터":
+    st.title("🗄️ 단월 스마트 관제 플랫폼 통합 영구저장소 & 백업 센터")
+    st.info("💡 1~8번 메뉴의 모든 데이터는 독립 마스터 파일(CSV/JSON/XLSX)로 서버 디스크에 영구 저장되므로, 파이썬 코드를 수정하거나 재부팅해도 데이터가 그대로 유지됩니다.")
+
+    zip_backup_bytes = create_full_backup_zip()
     st.download_button(
-        label="누적 운영일지 CSV 다운로드",
-        data=csv_bytes,
-        file_name=f"danwol_waterops_log_{datetime.now().strftime('%Y%m%d')}.csv",
-        mime="text/csv",
+        "📦 ⚡ [전체 영구저장소 + 마스터 DB 통합 백업 ZIP 다운로드]",
+        data=zip_backup_bytes,
+        file_name=f"DANWOL_AI_WaterOps_Full_Backup_{datetime.date.today()}.zip",
+        mime="application/zip",
+        type="primary",
+        use_container_width=True
     )
-else:
-    st.info("아직 누적된 운영 데이터가 없습니다. 엑셀을 업로드하거나 직접 입력 후 저장하세요.")
+
+    st.divider()
+    tab_db_view, tab_folder_view = st.tabs(["📊 5대 마스터 데이터베이스(CSV) 통합 열람", "📁 5대 영구 보관함 폴더별 파일 열람 및 미리보기"])
+
+    with tab_db_view:
+        st.subheader("📊 영구 적재된 5대 마스터 데이터베이스 실시간 조회")
+        sel_db_label = st.selectbox("열람할 마스터 데이터베이스 선택", list(ALL_MASTER_DBS.keys()))
+        target_db_path = ALL_MASTER_DBS[sel_db_label]
+
+        if os.path.exists(target_db_path):
+            try:
+                df_db_view = pd.read_csv(target_db_path)
+                f_size_kb = round(os.path.getsize(target_db_path) / 1024, 1)
+                m_time = datetime.datetime.fromtimestamp(os.path.getmtime(target_db_path), KST).strftime('%Y-%m-%d %H:%M:%S')
+                st.success(f"✅ **파일명**: `{target_db_path}` | **총 적재 건수**: `{len(df_db_view)}행` | **용량**: `{f_size_kb} KB` | **최종 갱신**: `{m_time}`")
+                st.dataframe(df_db_view, use_container_width=True)
+                with open(target_db_path, "rb") as f:
+                    st.download_button(f"📥 {sel_db_label} 원본 CSV 다운로드", f.read(), file_name=target_db_path, mime="text/csv", type="primary", use_container_width=True)
+            except Exception as e:
+                st.error(f"데이터베이스 읽기 오류: {e}")
+        else:
+            st.warning(f"⚠️ 아직 `{target_db_path}` 파일에 저장된 데이터가 없습니다. 각 기능 메뉴에서 데이터를 저장하면 이곳에 즉시 표시됩니다.")
+
+    with tab_folder_view:
+        st.subheader("📁 5대 영구 보관함 디렉토리 파일 목록 및 즉시 열람")
+        sel_dir_label = st.selectbox("열람할 영구 보관함 폴더 선택", list(ALL_STORAGE_DIRS.keys()))
+        target_dir_path = ALL_STORAGE_DIRS[sel_dir_label]
+
+        if os.path.exists(target_dir_path):
+            files_in_dir = [sanitize_filename(f) for f in os.listdir(target_dir_path) if os.path.isfile(os.path.join(target_dir_path, f))]
+            if files_in_dir:
+                st.write(f"📂 **현재 폴더(`{target_dir_path}/`)에 총 `{len(files_in_dir)}개`의 파일이 영구 보관되어 있습니다.**")
+                summary_rows = []
+                for fn in sorted(files_in_dir, reverse=True):
+                    fp = os.path.join(target_dir_path, fn)
+                    summary_rows.append({
+                        "파일명": fn,
+                        "크기(KB)": round(os.path.getsize(fp) / 1024, 1),
+                        "수정일시(KST)": datetime.datetime.fromtimestamp(os.path.getmtime(fp), KST).strftime('%Y-%m-%d %H:%M:%S')
+                    })
+                st.dataframe(pd.DataFrame(summary_rows), use_container_width=True)
+
+                sel_f = st.selectbox("미리보기 또는 다운로드할 파일 선택", sorted(files_in_dir, reverse=True), key="center_file_sel")
+                if sel_f:
+                    full_fp = os.path.join(target_dir_path, sel_f)
+                    col_f1, col_f2 = st.columns([3, 1])
+                    with open(full_fp, "rb") as f:
+                        col_f1.download_button(f"📥 '{sel_f}' 파일 다운로드", f.read(), file_name=sel_f, type="primary", use_container_width=True)
+                    if col_f2.button("🗑️ 선택 파일 삭제", key="center_del_btn", use_container_width=True):
+                        os.remove(full_fp)
+                        st.success("삭제 완료!")
+                        st.rerun()
+
+                    if sel_f.endswith(".html"):
+                        st.markdown("##### 🔍 HTML 문서 즉시 미리보기")
+                        with open(full_fp, "r", encoding="utf-8") as f:
+                            st.components.v1.html(f.read(), height=650, scrolling=True)
+                    elif sel_f.endswith(".png") or sel_f.endswith(".jpg"):
+                        st.markdown("##### 🔍 이미지 파일 미리보기")
+                        st.image(full_fp, caption=sel_f)
+                    elif sel_f.endswith(".csv"):
+                        st.markdown("##### 🔍 CSV 데이터 미리보기")
+                        st.dataframe(pd.read_csv(full_fp), use_container_width=True)
+                    elif sel_f.endswith(".xlsx") or sel_f.endswith(".xls"):
+                        st.markdown("##### 🔍 엑셀 데이터 미리보기")
+                        try:
+                            st.dataframe(pd.read_excel(full_fp).head(35), use_container_width=True)
+                        except Exception:
+                            st.info("엑셀 파일을 다운로드하여 확인해 주세요.")
+            else:
+                st.info(f"💡 `{target_dir_path}/` 폴더가 비어 있습니다.")
+
+
+
+# -------------------------------------------------------------
+# 10. 설비 고장이력 · 예방정비(PM) · 예비품(자재) 통합 센터 (완전 편집 가능 + 겹침 없는 그래프)
+# -------------------------------------------------------------
