@@ -7542,7 +7542,7 @@ elif menu == "🔧 9. 설비 고장이력 · 예방정비(PM) · 예비품(자�
             with c_gen_b1:
                 st.caption(f"💡 {ai_fr_draft['학습안내']} | 누적 학습된 현장보고서: **{len(df_fr_learn)}건**")
             with c_gen_b2:
-                if st.button("⚡ TBM 방식 AI 현장보고서 자동 생성", type="primary", use_container_width=True, key="btn_m9_ai_gen_fr"):
+                if st.button("⚡  AI 현장보고서 자동 생성", type="primary", use_container_width=True, key="btn_m9_ai_gen_fr"):
                     st.session_state["rep_doc_title"] = "현장보고서(단월 증설 관제설비 추가설치 건의)"
                     st.session_state["rep_plant_name"] = str(target_f_row.get("시설명", "단월공공하수처리시설"))
                     st.session_state["rep_agenda"] = ai_fr_draft["안건명"]
