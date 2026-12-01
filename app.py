@@ -8629,9 +8629,22 @@ elif menu == "🌧️ 10. 강우 비상대응 & 법정검사·민원 일정 관�
 
 elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검침 관리대장":
     st.title("🏡 소규모 · 개인하수 순회점검 & 전력량계 검침 관리대장")
-    st.caption("소규모 검침판 입력 시 `1. 소규모 운영일지(2026).xlsx` 및 영구 보관함·마스터 DB에 자동 적체되며, 검침판의 글자 수·표기·배치(소 규 모 / 개 인 하 수)를 그대로 반영합니다.")
+    st.caption("소규모·개인하수 검침판 및 운영일지 입력 시 `1. 소규모 및 개인하수 종합운영일지(2026).xlsx` 및 영구 보관함·마스터 DB에 자동 적체되며, 검침판의 글자 수·표기·배치(소 규 모 / 개 인 하 수)를 그대로 반영합니다.")
+    if os.path.exists("1. 소규모 및 개인하수 종합운영일지(2026).xlsx"):
+        with open("1. 소규모 및 개인하수 종합운영일지(2026).xlsx", "rb") as _f_full_top:
+            st.download_button(
+                label="📥 1. 소규모 및 개인하수 종합운영일지(2026).xlsx 바로 다운로드",
+                data=_f_full_top.read(),
+                file_name="1. 소규모 및 개인하수 종합운영일지(2026).xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                type="primary",
+                use_container_width=True,
+                key="btn_m11_top_dl_combined_xlsx"
+            )
 
-    SMALL_LOG_XLSX_PATH = "1. 소규모 운영일지(2026).xlsx"
+    SMALL_LOG_XLSX_PATH = "1. 소규모 및 개인하수 종합운영일지(2026).xlsx"
+    if not os.path.exists(SMALL_LOG_XLSX_PATH):
+        SMALL_LOG_XLSX_PATH = "1. 소규모 운영일지(2026).xlsx"
     PATROL_DB = "danwol_patrol_checklist_master.csv"
     PATROL_RECORD_DIR = "patrol_records"
     if not os.path.exists(PATROL_RECORD_DIR):
@@ -9272,13 +9285,24 @@ elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검�
         calc_daily_flow = round((float(fl_curr_g) - float(fl_prev_g)) / 7.0, 2) if has_flow_meter and fl_curr_g is not None and fl_prev_g is not None else None
         calc_pwr_use = round(float(pwr_curr_g) - float(pwr_prev_g), 2)
 
-        st.markdown("###### 2️⃣ 방류수질 검사치 직접 입력/수정")
-        wq_c1, wq_c2, wq_c3, wq_c4, wq_c5 = st.columns(5)
+        st.markdown("###### 2️⃣ 유입 및 방류 수질 검사치 직접 입력/수정")
+        st.markdown("**📥 유입수질 검사치 (mg/L, 개/mL)**")
+        in_c1, in_c2, in_c3, in_c4, in_c5, in_c6 = st.columns(6)
+        with in_c1: in_wq_bod = st.number_input("유입 BOD (mg/L)", value=150.0, step=1.0, format="%.1f", key=f"m11_ib_{sel_m11_fac}")
+        with in_c2: in_wq_toc = st.number_input("유입 TOC (mg/L)", value=35.0, step=1.0, format="%.1f", key=f"m11_it_{sel_m11_fac}")
+        with in_c3: in_wq_ss = st.number_input("유입 SS (mg/L)", value=160.0, step=1.0, format="%.1f", key=f"m11_is_{sel_m11_fac}")
+        with in_c4: in_wq_tn = st.number_input("유입 T-N (mg/L)", value=28.500, step=0.1, format="%.3f", key=f"m11_itn_{sel_m11_fac}")
+        with in_c5: in_wq_tp = st.number_input("유입 T-P (mg/L)", value=3.200, step=0.01, format="%.3f", key=f"m11_itp_{sel_m11_fac}")
+        with in_c6: in_wq_coli = st.number_input("유입 대장균 (개/mL)", value=120000.0, step=1000.0, format="%.0f", key=f"m11_icoli_{sel_m11_fac}")
+
+        st.markdown("**📤 방류수질 검사치 (mg/L, 개/mL)**")
+        wq_c1, wq_c2, wq_c3, wq_c4, wq_c5, wq_c6 = st.columns(6)
         with wq_c1: wq_bod = st.number_input("방류 BOD (mg/L)", value=1.5, step=0.1, format="%.1f", key=f"m11_wb_{sel_m11_fac}")
         with wq_c2: wq_toc = st.number_input("방류 TOC (mg/L)", value=3.2, step=0.1, format="%.1f", key=f"m11_wt_{sel_m11_fac}")
         with wq_c3: wq_ss = st.number_input("방류 SS (mg/L)", value=2.0, step=0.1, format="%.1f", key=f"m11_ws_{sel_m11_fac}")
         with wq_c4: wq_tn = st.number_input("방류 T-N (mg/L)", value=9.540, step=0.01, format="%.3f", key=f"m11_wtn_{sel_m11_fac}")
         with wq_c5: wq_tp = st.number_input("방류 T-P (mg/L)", value=0.045, step=0.005, format="%.3f", key=f"m11_wtp_{sel_m11_fac}")
+        with wq_c6: wq_coli = st.number_input("방류 대장균 (개/mL)", value=120.0, step=10.0, format="%.0f", key=f"m11_wcoli_{sel_m11_fac}")
 
         st.markdown("###### 3️⃣ 설비 점검 상태 (산음리 기준 A, B 계열 구분)")
         eq_c1, eq_c2, eq_c3 = st.columns(3)
@@ -9293,11 +9317,18 @@ elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검�
                 "시설명": sel_m11_fac,
                 "방류량": calc_daily_flow if calc_daily_flow is not None else np.nan,
                 "주간유량": round(calc_daily_flow * 7.0, 1) if calc_daily_flow is not None else np.nan,
+                "유입BOD": float(in_wq_bod),
+                "유입TOC": float(in_wq_toc),
+                "유입SS": float(in_wq_ss),
+                "유입TN": float(in_wq_tn),
+                "유입TP": float(in_wq_tp),
+                "유입대장균": float(in_wq_coli),
                 "방류BOD": float(wq_bod),
                 "방류TOC": float(wq_toc),
                 "방류SS": float(wq_ss),
                 "방류TN": float(wq_tn),
                 "방류TP": float(wq_tp),
+                "방류대장균": float(wq_coli),
                 "비고": f"{sel_m11_weather} | {eq_pump_ab} | {eq_blow_ab} | {eq_etc_memo}"
             }])
             append_to_master_db(sel_m11_fac, df_accum_row)
