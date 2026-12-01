@@ -732,7 +732,168 @@ def generate_ai_tbm_risks(job_title, job_detail):
         risks.append(("미끄러짐 및 추락 위험", "작업 전 바닥 물기 제거 및 미끄럼방지용 안전화 착용, 수조 상부 안전 난간·개구부 덮개 설치 상태 점검 후 작업 실시"))
         risks.append(("근골격계 부담 및 부상", "2인 1조 분담 작업 실시, 무리한 인력 운반을 지향하고 대차·호이스트 등 하역 장비 적극 활용"))
         risks.append(("질식 및 유해가스 노출", "작업 전 산소 및 유해가스 농도 측정 실시, 작업 중 상시 환기 유지 및 필요 시 송기마스크·안전띠 착용"))
+
     return risks[:3]
+
+FIELD_REPORT_LEARN_DB = "danwol_field_report_learned_master.csv"
+FIELD_REPORT_RECORD_DIR = "field_report_records"
+if not os.path.exists(FIELD_REPORT_RECORD_DIR):
+    os.makedirs(FIELD_REPORT_RECORD_DIR)
+
+FIELD_REPORT_LEARN_COLS = [
+    "학습ID", "저장일시", "고장ID", "시설명", "설비명", "고장유형",
+    "조치상태", "정지시간_h", "수리비용_원",
+    "기안자", "전결일", "시설장", "팀장", "협조자", "보고날짜", "날씨",
+    "보고서제목", "안건명", "시설개요", "보고내용", "문제점", "대책및조치계획", "참조",
+    "사용자수정여부"
+]
+
+def load_field_report_learning_db():
+    if os.path.exists(FIELD_REPORT_LEARN_DB):
+        try:
+            df_l = pd.read_csv(FIELD_REPORT_LEARN_DB)
+            for c in FIELD_REPORT_LEARN_COLS:
+                if c not in df_l.columns:
+                    df_l[c] = ""
+            return df_l[FIELD_REPORT_LEARN_COLS].copy()
+        except Exception:
+            pass
+    return pd.DataFrame(columns=FIELD_REPORT_LEARN_COLS)
+
+def save_field_report_learning_record(rec_dict):
+    df_cur = load_field_report_learning_db()
+    clean_r = {c: rec_dict.get(c, "") for c in FIELD_REPORT_LEARN_COLS}
+    df_new = pd.DataFrame([clean_r])
+    if not df_cur.empty:
+        # 같은 고장ID + 시설명 + 설비명 기록이 있으면 최신 수정본으로 갱신하되 이력 누적 보존
+        key_mask = (
+            (df_cur["고장ID"].astype(str) == str(clean_r.get("고장ID", "")))
+            & (df_cur["시설명"].astype(str) == str(clean_r.get("시설명", "")))
+            & (df_cur["설비명"].astype(str) == str(clean_r.get("설비명", "")))
+            & (df_cur["보고날짜"].astype(str) == str(clean_r.get("보고날짜", "")))
+        )
+        if key_mask.any():
+            df_cur = df_cur[~key_mask].copy()
+        df_comb = pd.concat([df_cur, df_new], ignore_index=True)
+    else:
+        df_comb = df_new
+    df_comb.to_csv(FIELD_REPORT_LEARN_DB, index=False, encoding="utf-8-sig")
+    return df_comb
+
+def generate_ai_field_report_draft(f_row, df_learn):
+    """TBM 방식과 동일하게 고장 이력 + 과거 누적 학습 데이터를 결합해 현장보고서 초안을 생성하고 오류를 줄임"""
+    fac_s = str(f_row.get("시설명", "단월공공하수처리시설")).strip() or "단월공공하수처리시설"
+    eq_s = str(f_row.get("설비명", "공정설비")).strip() or "공정설비"
+    ftype_s = str(f_row.get("고장유형", "이상점검")).strip() or "이상점검"
+    status_s = str(f_row.get("조치상태", "조치완료")).strip() or "조치완료"
+    action_s = str(f_row.get("조치내용", "")).strip()
+    prev_s = str(f_row.get("재발방지대책", "")).strip()
+    downtime_num = pd.to_numeric(f_row.get("정지시간_h", 0), errors="coerce")
+    downtime_f = max(0.0, float(downtime_num)) if pd.notna(downtime_num) else 0.0
+    cost_num = pd.to_numeric(f_row.get("수리비용_원", 0), errors="coerce")
+    cost_i = max(0, int(round(float(cost_num)))) if pd.notna(cost_num) else 0
+
+    spec_info = PLANT_DESIGN_SPECS.get(fac_s, PLANT_DESIGN_SPECS.get(MAIN_PLANT, {"method": "KNR + IPR", "cap": 1700.0}))
+    method_str = spec_info.get("method", "KNR + IPR")
+    cap_str = f"{int(spec_info.get('cap', 1700)):,}㎥/일"
+
+    learned_match = None
+    best_sc = 0
+    if df_learn is not None and not df_learn.empty:
+        q_tokens = set(re.findall(r"[가-힣a-zA-Z0-9#]+", f"{fac_s} {eq_s} {ftype_s} {action_s}".lower()))
+        for _, lr in df_learn.iterrows():
+            sc = 0
+            if str(lr.get("시설명", "")).strip() == fac_s:
+                sc += 5
+            if str(lr.get("설비명", "")).strip() and str(lr.get("설비명", "")).strip() in eq_s:
+                sc += 6
+            if str(lr.get("고장유형", "")).strip() and str(lr.get("고장유형", "")).strip() in ftype_s:
+                sc += 4
+            l_blob = f"{lr.get('설비명','')} {lr.get('고장유형','')} {lr.get('보고내용','')} {lr.get('대책및조치계획','')}".lower()
+            for tok in q_tokens:
+                if len(tok) >= 2 and tok in l_blob:
+                    sc += 1
+            if sc > best_sc:
+                best_sc = sc
+                learned_match = lr.to_dict()
+
+    if "완료" in status_s or "정상" in status_s:
+        status_phrase = f"현장 긴급 복구 및 시운전 완료({status_s})"
+    else:
+        status_phrase = f"현장 긴급 조치 진행중({status_s})"
+
+    if not action_s:
+        action_s = f"{eq_s} 절연·구동부·계측/제어 신호 점검 및 이상 부위 정비"
+    if not prev_s:
+        prev_s = f"{eq_s} 정기 예방점검(PM) 주기 단축 및 핵심 예비품 안전재고 확보"
+
+    agenda = f"{fac_s} {eq_s} {ftype_s} 현장 조치 및 운영 안정화 보고"
+    overview = "○ 시설명 : " + fac_s + " (" + cap_str + ")\n○ 공 법 : " + method_str + " 공법\n○ 대상설비 : " + eq_s
+
+    if learned_match and best_sc >= 5 and str(learned_match.get("보고내용", "")).strip():
+        learned_iss = str(learned_match.get("문제점", "")).strip()
+        learned_pln = str(learned_match.get("대책및조치계획", "")).strip()
+
+        content = (
+            f"○ {fac_s} {eq_s} 설비의 [{ftype_s}] 발생에 따라 현장 안전 확보 후 {status_phrase}를 추진함.\n"
+            f"○ 설비 정지시간은 {downtime_f:g}시간이며, 현장 조치내용({action_s})을 반영하여 공정 연속성을 확보함.\n"
+            f"○ 과거 유사 학습 이력({learned_match.get('시설명','')} · {learned_match.get('설비명','')})을 반영하여 누락 항목 및 오기입을 사전 검증함."
+        )
+        issues = (
+            f"○ {eq_s}에서 [{ftype_s}] 현상이 확인되어 설비 가동 안정성 및 공정 감시 연속성에 영향이 발생함.\n"
+            + (f"○ 과거 학습 참고사항: {learned_iss.splitlines()[0].lstrip('○ ').strip()}" if learned_iss else "○ 이상 징후 조기 감지 및 현장 초동 대응 체계의 상시 유지가 필요함.")
+        )
+        plans = (
+            f"○ 조치결과: {action_s} (소요비용: 금 {cost_i:,}원, 처리상태: {status_s}).\n"
+            f"○ 재발방지대책: {prev_s}.\n"
+            + (f"○ 학습 누적 보완: {learned_pln.splitlines()[-1].lstrip('○ ').strip()}" if learned_pln else "○ 운전일지·CMMS 이력 연계를 통한 이상 징후 재발 방지.")
+        )
+        learn_note = f"🧠 과거 학습 데이터({learned_match.get('학습ID','')}, 유사도 {best_sc}점) 반영 생성"
+    else:
+        content = (
+            f"○ {fac_s} {eq_s} 설비의 [{ftype_s}] 발생에 따라 현장 안전조치 후 {status_phrase}를 실시함.\n"
+            f"○ 발생일 {f_row.get('발생일', '')} 기준 설비 정지시간은 {downtime_f:g}시간이며, 현장 조치사항({action_s})을 완료·점검함.\n"
+            f"○ 방류수질 기준 준수 및 무중단 공정 운영을 위해 관련 계통 연계를 확인함."
+        )
+        issues = (
+            f"○ {eq_s}에 [{ftype_s}] 이상이 발생하여 해당 설비의 정상 가동 및 공정 부하 분담에 지장이 발생함.\n"
+            f"○ 설비 정지 {downtime_f:g}시간 동안 현장 점검 및 복구 작업이 수반되어 사전 안전·공정 관리가 요구됨."
+        )
+        plans = (
+            f"○ 조치내용: {action_s} (소요비용: 금 {cost_i:,}원).\n"
+            f"○ 재발방지대책: {prev_s}.\n"
+            f"○ 수정·저장된 현장보고서 데이터를 AI 학습 DB에 누적하여 향후 동일·유사 설비 보고서 작성 오류를 최소화함."
+        )
+        learn_note = "✨ 기본 AI 표준 양식 생성 (저장·수정 시 향후 학습 DB에 누적)"
+
+    return {
+        "안건명": agenda,
+        "시설개요": overview,
+        "보고내용": content,
+        "문제점": issues,
+        "대책및조치계획": plans,
+        "참조": "○ 현장 점검·조치 사진 대지 1부. 끝.",
+        "학습안내": learn_note,
+        "유사학습건": learned_match
+    }
+
+def validate_field_report_errors(title_v, plant_v, agenda_v, content_v, issues_v, plans_v, drafter_v, head_v, team_v, coop_v, cost_v, downtime_v):
+    errs = []
+    warns = []
+    if not str(title_v or "").strip() or not str(plant_v or "").strip() or not str(agenda_v or "").strip():
+        errs.append("보고서 제목·대상 시설명·안건명 중 누락된 항목이 있습니다.")
+    if not str(content_v or "").strip() or not str(issues_v or "").strip() or not str(plans_v or "").strip():
+        errs.append("보고내용(6하원칙)·문제점·대책 및 조치계획 본문이 비어 있습니다.")
+    if not str(drafter_v or "").strip() or not str(head_v or "").strip() or not str(team_v or "").strip():
+        warns.append("상단 3단 결재선(기안자/시설장/팀장) 중 빈 칸이 있습니다.")
+    if not str(coop_v or "").strip():
+        warns.append("협조자(환경지원팀장) 란이 비어 있습니다.")
+    if float(cost_v or 0) < 0 or float(downtime_v or 0) < 0:
+        errs.append("수리비용 또는 정지시간에 음수(-) 값이 입력되었습니다.")
+    if float(cost_v or 0) == 0 and ("교체" in str(agenda_v) or "수리" in str(plans_v)):
+        warns.append("교체/수리 내용이 있으나 소요비용이 0원으로 되어 있습니다. 실제 금액을 확인해 주세요.")
+    return errs, warns
+
 
 def calculate_ai_process_parameters(flow_m3, bod_mg, tn_mg, tp_mg, facility_name=MAIN_PLANT, date_seed=0, tms_feedback=None):
     spec = PLANT_DESIGN_SPECS.get(facility_name, {"cap": 1700.0, "blower_cap": 25.0, "method": "KNR+IPR"})
@@ -7368,13 +7529,49 @@ elif menu == "🔧 9. 설비 고장이력 · 예방정비(PM) · 예비품(자�
 
         if not ed_fail_v2.empty:
             st.divider()
-            st.markdown("##### 📑 [1-Click 자동 편철] 현장보고서 (직접 수정 · 결재선 기안자/시설장/팀장 · 협조자 환경지원팀장)")
+            st.markdown("##### 📑 [1-Click 자동 편철] 현장보고서 (AI 누적 학습 · 직접 수정 · 결재선 기안자/시설장/팀장 · 협조자 환경지원팀장)")
+            df_fr_learn = load_field_report_learning_db()
             f_opts = [f"{r['고장ID']} | {r['시설명']} · {r['설비명']}" for _, r in ed_fail_v2.iterrows()]
             sel_fid = st.selectbox("참조할 고장 건 선택", f_opts, key="m9_sel_fid_doc")
             target_f_row = ed_fail_v2[ed_fail_v2["고장ID"] == sel_fid.split(" | ")[0]].iloc[0]
             cost_num = int(pd.to_numeric(target_f_row.get("수리비용_원", 0), errors="coerce") or 0)
 
-            with st.expander("✍️ 현장보고서 결재선 및 본문 직접 수정 (클릭하여 열기/닫기)", expanded=True):
+            ai_fr_draft = generate_ai_field_report_draft(target_f_row, df_fr_learn)
+
+            c_gen_b1, c_gen_b2 = st.columns([2.2, 1.0])
+            with c_gen_b1:
+                st.caption(f"💡 {ai_fr_draft['학습안내']} | 누적 학습된 현장보고서: **{len(df_fr_learn)}건**")
+            with c_gen_b2:
+                if st.button("⚡ TBM 방식 AI 현장보고서 자동 생성", type="primary", use_container_width=True, key="btn_m9_ai_gen_fr"):
+                    st.session_state["rep_doc_title"] = "현장보고서(단월 증설 관제설비 추가설치 건의)"
+                    st.session_state["rep_plant_name"] = str(target_f_row.get("시설명", "단월공공하수처리시설"))
+                    st.session_state["rep_agenda"] = ai_fr_draft["안건명"]
+                    st.session_state["rep_overview"] = ai_fr_draft["시설개요"]
+                    st.session_state["rep_content"] = ai_fr_draft["보고내용"]
+                    st.session_state["rep_issues"] = ai_fr_draft["문제점"]
+                    st.session_state["rep_plans"] = ai_fr_draft["대책및조치계획"]
+                    st.session_state["rep_refs"] = ai_fr_draft["참조"]
+                    st.rerun()
+
+            # 초기 세션 기본값 세팅 (직접 수정 가능)
+            if "rep_doc_title" not in st.session_state:
+                st.session_state["rep_doc_title"] = "현장보고서(단월 증설 관제설비 추가설치 건의)"
+            if "rep_plant_name" not in st.session_state:
+                st.session_state["rep_plant_name"] = str(target_f_row.get("시설명", "단월공공하수처리시설"))
+            if "rep_agenda" not in st.session_state:
+                st.session_state["rep_agenda"] = ai_fr_draft["안건명"]
+            if "rep_overview" not in st.session_state:
+                st.session_state["rep_overview"] = ai_fr_draft["시설개요"]
+            if "rep_content" not in st.session_state:
+                st.session_state["rep_content"] = ai_fr_draft["보고내용"]
+            if "rep_issues" not in st.session_state:
+                st.session_state["rep_issues"] = ai_fr_draft["문제점"]
+            if "rep_plans" not in st.session_state:
+                st.session_state["rep_plans"] = ai_fr_draft["대책및조치계획"]
+            if "rep_refs" not in st.session_state:
+                st.session_state["rep_refs"] = ai_fr_draft["참조"]
+
+            with st.expander("✍️ 현장보고서 결재선 및 본문 직접 수정 · 누적 학습 저장 (클릭하여 열기/닫기)", expanded=True):
                 c_ap1, c_ap2, c_ap3, c_ap4 = st.columns(4)
                 with c_ap1:
                     rep_drafter = st.text_input("기안자", value="이현진", key="rep_drafter")
@@ -7392,58 +7589,67 @@ elif menu == "🔧 9. 설비 고장이력 · 예방정비(PM) · 예비품(자�
                 with c_dt2:
                     rep_weather = st.text_input("날씨", value="맑음", key="rep_weather")
 
-                rep_doc_title = st.text_input("보고서 제목", value="현장보고서(단월 증설 관제설비 추가설치 건의)", key="rep_doc_title")
-                rep_plant_name = st.text_input("대상 시설명", value=str(target_f_row.get("시설명", "단월공공하수처리시설")), key="rep_plant_name")
-                rep_agenda = st.text_input(
-                    "안건명",
-                    value=f"{target_f_row.get('설비명', '')} 긴급 복구 및 관제·보안 설비 보완 건의 ({target_f_row.get('고장유형', '')})",
-                    key="rep_agenda"
+                rep_doc_title = st.text_input("보고서 제목", key="rep_doc_title")
+                rep_plant_name = st.text_input("대상 시설명", key="rep_plant_name")
+                rep_agenda = st.text_input("안건명", key="rep_agenda")
+                rep_overview = st.text_area("시설개요", height=80, key="rep_overview")
+                rep_content = st.text_area("보고내용 (6하원칙)", height=130, key="rep_content")
+                rep_issues = st.text_area("문제점", height=110, key="rep_issues")
+                rep_plans = st.text_area("대책 및 조치계획", height=120, key="rep_plans")
+                rep_refs = st.text_input("참조", key="rep_refs")
+
+                fr_errs, fr_warns = validate_field_report_errors(
+                    rep_doc_title, rep_plant_name, rep_agenda, rep_content, rep_issues, rep_plans,
+                    rep_drafter, rep_facility_head, rep_team_leader, rep_coop, cost_num,
+                    pd.to_numeric(target_f_row.get("정지시간_h", 0), errors="coerce") or 0
                 )
-                rep_overview = st.text_area(
-                    "시설개요",
-                    value=f"○ 시설명 : {rep_plant_name}\n○ 공 법 : KNR+IPR 공법\n○ 준공일 : 2010년 11월",
-                    height=80,
-                    key="rep_overview"
-                )
-                rep_content = st.text_area(
-                    "보고내용 (6하원칙)",
-                    value=(
-                        f"○ {rep_plant_name} {target_f_row.get('설비명', '')} 이상({target_f_row.get('고장유형', '')}) 발생에 따라 신속한 현장 조치 및 공정 감시·관제 체계를 보완하고자 함.\n"
-                        f"○ 정지시간 {target_f_row.get('정지시간_h', '0')}시간, 조치상태 [{target_f_row.get('조치상태', '')}] 기준으로 현장 점검 및 복구 작업을 추진함.\n"
-                        "○ 주요 설비 및 관제 모니터링을 연계하여 방류 수질 사고 예방 및 운영 안정성을 확보하고자 함."
-                    ),
-                    height=130,
-                    key="rep_content"
-                )
-                rep_issues = st.text_area(
-                    "문제점",
-                    value=(
-                        f"○ 대상설비({target_f_row.get('설비명', '')})에서 [{target_f_row.get('고장유형', '')}] 현상이 발생하여 일시 정지 및 현장 대응이 필요함.\n"
-                        "○ 현장 이상 징후 발생 시 실시간 원격 감시 및 경보 연계가 미흡할 경우 초동 대처 지연 우려가 있음."
-                    ),
-                    height=110,
-                    key="rep_issues"
-                )
-                rep_plans = st.text_area(
-                    "대책 및 조치계획",
-                    value=(
-                        f"○ 현장 조치내용: {target_f_row.get('조치내용', '')} (소요비용: 금 {cost_num:,}원)\n"
-                        f"○ 재발방지대책: {target_f_row.get('재발방지대책', '')}\n"
-                        "○ 정기 예방점검(PM) 주기 단축 및 핵심 예비품 안전재고 확보를 통해 재발을 방지함."
-                    ),
-                    height=120,
-                    key="rep_plans"
-                )
-                rep_refs = st.text_input("참조", value="○ 사진 대지 1부. 끝.", key="rep_refs")
+                for e_m in fr_errs:
+                    st.error(f"❌ **오류 검증**: {e_m}")
+                for w_m in fr_warns:
+                    st.warning(f"⚠️ **점검 알림**: {w_m}")
+
+                if st.button("💾 현재 수정 내용 저장 & AI 학습 DB 누적 적체", type="primary", use_container_width=True, key="btn_m9_save_learn_fr"):
+                    now_kst_s = datetime.datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
+                    new_learn_id = f"FR-{datetime.datetime.now(KST).strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:4]}"
+                    rec_to_save = {
+                        "학습ID": new_learn_id,
+                        "저장일시": now_kst_s,
+                        "고장ID": str(target_f_row.get("고장ID", "")),
+                        "시설명": rep_plant_name,
+                        "설비명": str(target_f_row.get("설비명", "")),
+                        "고장유형": str(target_f_row.get("고장유형", "")),
+                        "조치상태": str(target_f_row.get("조치상태", "")),
+                        "정지시간_h": str(target_f_row.get("정지시간_h", "0")),
+                        "수리비용_원": str(cost_num),
+                        "기안자": rep_drafter,
+                        "전결일": rep_draft_date,
+                        "시설장": rep_facility_head,
+                        "팀장": rep_team_leader,
+                        "협조자": rep_coop,
+                        "보고날짜": rep_doc_date,
+                        "날씨": rep_weather,
+                        "보고서제목": rep_doc_title,
+                        "안건명": rep_agenda,
+                        "시설개요": rep_overview,
+                        "보고내용": rep_content,
+                        "문제점": rep_issues,
+                        "대책및조치계획": rep_plans,
+                        "참조": rep_refs,
+                        "사용자수정여부": "직접수정/학습반영"
+                    }
+                    save_field_report_learning_record(rec_to_save)
+                    log_audit_event("현장보고서 AI 학습 누적 저장", st.session_state.get("user_name"), f"{new_learn_id} | {rep_plant_name} | {rep_agenda[:30]}")
+                    st.success(f"✅ 현장보고서가 누적 학습 DB(`{FIELD_REPORT_LEARN_DB}`)에 저장되었습니다! 다음 1-Click 생성 시 이번 수정 패턴이 반영됩니다.")
+                    st.rerun()
 
             def _to_rep_lines(txt):
                 return "".join([
-                    f"<div style='margin:3px 0; text-indent:-14px; padding-left:14px;'>{html.escape(l.strip())}</div>"
+                    f"<div style=\'margin:3px 0; text-indent:-14px; padding-left:14px;\'>{html.escape(l.strip())}</div>"
                     for l in str(txt).splitlines() if l.strip()
                 ])
 
             doc_draft_html = f"""
-            <div style="background:#FFFFFF; border:2px solid #000; padding:0; max-width:760px; margin:0 auto; font-family:'Malgun Gothic', sans-serif; color:#000;">
+            <div style="background:#FFFFFF; border:2px solid #000; padding:0; max-width:760px; margin:0 auto; font-family:\'Malgun Gothic\', sans-serif; color:#000;">
                 <table style="width:100%; border-collapse:collapse; border-bottom:2px solid #000;">
                     <tr>
                         <td rowspan="2" style="width:52%; border:1px solid #000; text-align:center; vertical-align:middle; font-size:19px; font-weight:900; padding:12px 6px;">
@@ -7503,6 +7709,27 @@ elif menu == "🔧 9. 설비 고장이력 · 예방정비(PM) · 예비품(자�
             </div>
             """
             st.components.v1.html(doc_draft_html, height=620, scrolling=True)
+
+            if not df_fr_learn.empty:
+                with st.expander(f"🧠 누적 학습된 현장보고서 이력 ({len(df_fr_learn)}건) — 클릭하여 불러오기/관리", expanded=False):
+                    st.dataframe(
+                        df_fr_learn[["학습ID", "저장일시", "고장ID", "시설명", "설비명", "안건명", "기안자", "시설장", "팀장", "협조자"]],
+                        use_container_width=True,
+                        hide_index=True
+                    )
+                    l_ids = df_fr_learn["학습ID"].tolist()
+                    sel_l_id = st.selectbox("불러올 학습 이력 선택", l_ids, index=len(l_ids) - 1, key="m9_sel_learn_id")
+                    if st.button("📥 선택한 학습 보고서 내용을 편집창에 불러오기", key="m9_load_learn_btn", use_container_width=True):
+                        r_l = df_fr_learn[df_fr_learn["학습ID"] == sel_l_id].iloc[0]
+                        st.session_state["rep_doc_title"] = str(r_l.get("보고서제목", ""))
+                        st.session_state["rep_plant_name"] = str(r_l.get("시설명", ""))
+                        st.session_state["rep_agenda"] = str(r_l.get("안건명", ""))
+                        st.session_state["rep_overview"] = str(r_l.get("시설개요", ""))
+                        st.session_state["rep_content"] = str(r_l.get("보고내용", ""))
+                        st.session_state["rep_issues"] = str(r_l.get("문제점", ""))
+                        st.session_state["rep_plans"] = str(r_l.get("대책및조치계획", ""))
+                        st.session_state["rep_refs"] = str(r_l.get("참조", ""))
+                        st.rerun()
 
     with tab_m9_2:
         st.subheader("🔮 ISO 10816 기준 AI 설비 건전도 평가 & 잔여수명(RUL) 시뮬레이터")
