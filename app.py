@@ -781,7 +781,7 @@ def save_field_report_learning_record(rec_dict):
     return df_comb
 
 def generate_ai_field_report_draft(f_row, df_learn):
-    """TBM 방식과 동일하게 고장 이력 + 과거 누적 학습 데이터를 결합해 현장보고서 초안을 생성하고 오류를 줄임"""
+    """고장 이력 + 과거 누적 학습 데이터를 결합해 현장보고서 초안을 생성하고 오류를 줄임"""
     fac_s = str(f_row.get("시설명", "단월공공하수처리시설")).strip() or "단월공공하수처리시설"
     eq_s = str(f_row.get("설비명", "공정설비")).strip() or "공정설비"
     ftype_s = str(f_row.get("고장유형", "이상점검")).strip() or "이상점검"
@@ -7647,7 +7647,7 @@ elif menu == "🔧 9. 설비 고장이력 · 예방정비(PM) · 예비품(자�
             with c_gen_b1:
                 st.caption(f"💡 {ai_fr_draft['학습안내']} | 누적 학습된 현장보고서: **{len(df_fr_learn)}건**")
             with c_gen_b2:
-                if st.button("⚡ TBM 방식 AI 현장보고서 자동 생성", type="primary", use_container_width=True, key="btn_m9_ai_gen_fr"):
+                if st.button("⚡ AI 현장보고서 1-Click 자동 생성", type="primary", use_container_width=True, key="btn_m9_ai_gen_fr"):
                     st.session_state["rep_doc_title"] = "현장보고서(단월 증설 관제설비 추가설치 건의)"
                     st.session_state["rep_plant_name"] = str(target_f_row.get("시설명", "단월공공하수처리시설"))
                     st.session_state["rep_agenda"] = ai_fr_draft["안건명"]
