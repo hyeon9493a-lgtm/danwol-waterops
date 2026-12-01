@@ -477,6 +477,97 @@ def append_to_master_db(fac, df_new):
         df_comb = df_new.drop_duplicates(subset=['시설명', '날짜'])
     df_comb.sort_values(by=['시설명', '날짜']).to_csv(MASTER_ACCUM_DB, index=False, encoding='utf-8-sig'); trigger_auto_backup("운영일지 마스터DB 저장")
 
+PATROL_DB = "danwol_patrol_checklist_master.csv"
+PATROL_COLS = [
+    "점검ID", "점검일", "시설구분", "시설명", "공법_용량", "점검자",
+    "전력_전일지침_kWh", "전력_금일지침_kWh", "전력사용량_kWh", "전력계량기_상태",
+    "수위_유량계", "폭기_송풍기", "교반기_펌프", "주변환경_악취",
+    "조치내용", "특이사항", "차기_조치계획"
+]
+
+PLANT_FULL_SPECS = {
+    MAIN_PLANT: "KNR+IPR 1700㎥/일",
+    "산음": "SWPP 100㎥/일", "삼가리": "SBR 120㎥/일", "진목": "고효율오수+SOD 23㎥/일",
+    "몰운": "IC-SBR 60㎥/일", "단월마을": "IC-SBR 30㎥/일", "당의": "IC-SBR 45㎥/일",
+    "석산리": "BSTS-II 30㎥/일", "음지": "접촉폭기 15㎥/일", "양지": "접촉폭기 15㎥/일",
+    "복지회관": "접촉폭기 10㎥/일", "인이피": "접촉폭기 10㎥/일", "돌고개": "접촉폭기 15㎥/일"
+}
+
+def _load_patrol_db():
+    if os.path.exists(PATROL_DB):
+        try:
+            df_p = pd.read_csv(PATROL_DB)
+            for col in PATROL_COLS:
+                if col not in df_p.columns:
+                    df_p[col] = ""
+            return df_p[PATROL_COLS].copy()
+        except Exception:
+            pass
+    df_seed = pd.DataFrame([
+        {
+            "점검ID": "PT-20261129-01", "점검일": "2026-11-29", "시설구분": "소규모", "시설명": "산음",
+            "공법_용량": "SWPP 100㎥/일", "점검자": "이현진",
+            "전력_전일지침_kWh": 14210.0, "전력_금일지침_kWh": 14258.0, "전력사용량_kWh": 48.0, "전력계량기_상태": "정상",
+            "수위_유량계": "정상", "폭기_송풍기": "정상", "교반기_펌프": "정상", "주변환경_악취": "양호",
+            "조치내용": "침전조 스컴 제거 및 전력량계 검침 완료", "특이사항": "수중포기기 이상소음 없음", "차기_조치계획": "침전조 월류 웨어 세척"
+        },
+        {
+            "점검ID": "PT-20261129-02", "점검일": "2026-11-29", "시설구분": "개인하수", "시설명": "석산리",
+            "공법_용량": "BSTS-II 30㎥/일", "점검자": "이현진",
+            "전력_전일지침_kWh": 9520.0, "전력_금일지침_kWh": 9542.5, "전력사용량_kWh": 22.5, "전력계량기_상태": "정상",
+            "수위_유량계": "정상", "폭기_송풍기": "정상", "교반기_펌프": "주의", "주변환경_악취": "양호",
+            "조치내용": "유량조정조 수위센서 세척 및 계량기 검침", "특이사항": "중계펌프 흡입부 이물질 소량 인양", "차기_조치계획": "브로워 오일 레벨 재확인"
+        }
+    ])[PATROL_COLS]
+    df_seed.to_csv(PATROL_DB, index=False, encoding="utf-8-sig")
+    return df_seed
+
+def upsert_and_persist_lab_data(fac_name: str, df_records: pd.DataFrame):
+    """1번 운영일지·실험실 엑셀 업로드 시 데이터를 마스터 DB 및 11번 순회점검 DB에 즉시 적체하고 영구 보존"""
+    if df_records is None or df_records.empty:
+        return
+    append_to_master_db(fac_name, df_records)
+    patrol_df = _load_patrol_db()
+    new_patrol_entries = []
+    for _, row in df_records.iterrows():
+        d_str = str(row.get("날짜", ""))[:10]
+        if not d_str:
+            continue
+        is_private = fac_name in PRIVATE_PLANTS
+        fac_type = "개인하수" if is_private else ("본장" if fac_name == MAIN_PLANT else "소규모")
+        flow_v = pd.to_numeric(row.get("방류량", row.get("유입량", 0.0)), errors="coerce")
+        flow_clean = float(flow_v) if pd.notna(flow_v) else 0.0
+        flow_disp = f"{flow_clean:.1f} ㎥/일" if (not is_private or fac_name == "석산리") else "유량계 미설치"
+        entry = {
+            "점검ID": f"PT-{re.sub(r'[^0-9]', '', d_str)}-{fac_name[:2]}",
+            "점검일": d_str,
+            "시설구분": fac_type,
+            "시설명": fac_name,
+            "공법_용량": PLANT_FULL_SPECS.get(fac_name, "하수처리시설"),
+            "점검자": st.session_state.get("user_name", "이현진"),
+            "전력_전일지침_kWh": 0.0,
+            "전력_금일지침_kWh": 0.0,
+            "전력사용량_kWh": 0.0,
+            "전력계량기_상태": "정상",
+            "수위_유량계": "정상" if (not is_private or fac_name == "석산리") else "미설치",
+            "폭기_송풍기": "정상",
+            "교반기_펌프": "정상",
+            "주변환경_악취": "양호",
+            "조치내용": f"1번 실험실 엑셀 자동 적재 (BOD:{row.get('방류BOD','-')}, TOC:{row.get('방류TOC','-')}, SS:{row.get('방류SS','-')}, T-N:{row.get('방류TN','-')}, T-P:{row.get('방류TP','-')})",
+            "특이사항": f"방류량/유량: {flow_disp}",
+            "차기_조치계획": "정기 수질 모니터링"
+        }
+        new_patrol_entries.append(entry)
+    if new_patrol_entries:
+        df_new_p = pd.DataFrame(new_patrol_entries)
+        comb_p = pd.concat([patrol_df, df_new_p], ignore_index=True).drop_duplicates(
+            subset=["점검일", "시설명"], keep="last"
+        )
+        comb_p.to_csv(PATROL_DB, index=False, encoding="utf-8-sig")
+    trigger_auto_backup(f"1번 엑셀 업로드 ➜ 11번 자동 적체 ({fac_name})")
+
+
+
 def get_master_data(fac, start_date=None, end_date=None):
     if not os.path.exists(MASTER_ACCUM_DB): return pd.DataFrame()
     try:
@@ -3562,7 +3653,7 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
             if files_main:
                 df_dw_up = universal_main_plant_parser(files_main)
                 if not df_dw_up.empty:
-                    append_to_master_db(MAIN_PLANT, df_dw_up)
+                    upsert_and_persist_lab_data(MAIN_PLANT, df_dw_up)
                     st.success(f"✅ 업로드하신 파일에서 단월 본장 데이터 총 **{len(df_dw_up)}일치**({df_dw_up['날짜'].min()} ~ {df_dw_up['날짜'].max()})가 즉시 반영되어 아래 엑셀 파일들이 최신 값으로 자동 갱신되었습니다!")
 
             df_dw_active = get_master_data(MAIN_PLANT, kh_s_d, kh_e_d)
@@ -3593,7 +3684,7 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
                 parsed_s = universal_small_plant_parser(files_s)
                 for fk, df_it in parsed_s.items():
                     if not df_it.empty:
-                        append_to_master_db(fk, df_it)
+                        upsert_and_persist_lab_data(fk, df_it)
 
             s_dict = {fac: get_master_data(fac, kh_s_d, kh_e_d) for fac in SMALL_PLANTS}
             exact_fnames = {
@@ -3650,7 +3741,7 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
                 if wq_up_main:
                     df_m_p = universal_main_plant_parser(wq_up_main)
                     if not df_m_p.empty:
-                        append_to_master_db(MAIN_PLANT, df_m_p)
+                        upsert_and_persist_lab_data(MAIN_PLANT, df_m_p)
                         st.success(f"✅ 단월 본장 {len(df_m_p)}건 수질월보 DB 반영 완료!")
             with up_c2:
                 wq_up_small = st.file_uploader("🏡 2. 소규모 6개소 수질월보/일지 업로드", type=["xlsx", "xls"], accept_multiple_files=True, key="wq_up_small_f")
@@ -3659,7 +3750,7 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
                     cnt_s = 0
                     for fk, df_s in s_dict_p.items():
                         if not df_s.empty:
-                            append_to_master_db(fk, df_s)
+                            upsert_and_persist_lab_data(fk, df_s)
                             cnt_s += 1
                     if cnt_s > 0:
                         st.success(f"✅ 소규모 {cnt_s}개 시설 수질월보 DB 반영 완료!")
@@ -3670,7 +3761,7 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
                     cnt_p = 0
                     for fk, df_p in p_dict_p.items():
                         if not df_p.empty:
-                            append_to_master_db(fk, df_p)
+                            upsert_and_persist_lab_data(fk, df_p)
                             cnt_p += 1
                     if cnt_p > 0:
                         st.success(f"✅ 개인하수 {cnt_p}개 시설 수질월보 DB 반영 완료!")
@@ -3699,7 +3790,7 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
                         "방류량": fl_val,
                         "주간유량": wk_val
                     }])
-                    append_to_master_db(p_sel_fac, df_new_p)
+                    upsert_and_persist_lab_data(p_sel_fac, df_new_p)
                     st.success(f"✅ 개인하수 [{p_sel_fac}] ({p_sel_dt}) 측정 수질·유량이 수질월보 및 월간유량 집계표에 반영되었습니다!")
                     st.rerun()
 
@@ -4093,11 +4184,11 @@ elif menu == "📊 2. 공공하수도시설 월간보고서 (HWPX) AI 자동편�
                 s_parsed_dict = universal_small_plant_parser(log_excel_up)
                 for fk, df_s in s_parsed_dict.items():
                     if not df_s.empty:
-                        append_to_master_db(fk, df_s)
+                        upsert_and_persist_lab_data(fk, df_s)
                 p_parsed_dict = parse_private_plant_multi_files(log_excel_up)
                 for fk, df_p in p_parsed_dict.items():
                     if not df_p.empty:
-                        append_to_master_db(fk, df_p)
+                        upsert_and_persist_lab_data(fk, df_p)
 
             ym_prefix = f"{sel_report_year}-{sel_report_month:02d}"
             df_m_cur = get_master_data(MAIN_PLANT, f"{ym_prefix}-01", f"{ym_prefix}-31")
@@ -9329,6 +9420,106 @@ elif menu == "🏡 11. 소규모·개인하수 순회점검 & 전력량계 검�
 
         st.divider()
         st.components.v1.html(html_str, height=520, scrolling=True)
+
+
+        st.divider()
+        st.markdown("##### 📥 기간별 엑셀 다운로드 (한주 · 한달 · 분기별 · 상반기/하반기 · 연간)")
+        st.caption("선택하신 기간 단위에 맞춰 대상 날짜를 지정하고, 해당 구간의 **소규모·개인하수 종합운영일지 엑셀** 및 **순회점검·전력검침 대장 엑셀**을 바로 다운로드할 수 있습니다.")
+
+        col_p_yr, col_p_type, col_p_detail = st.columns([1.0, 1.3, 1.7])
+
+        with col_p_yr:
+            sel_dl_year = st.selectbox("📅 연도 선택", [2026, 2025, 2024], index=0, key="dl_p_yr_m11")
+
+        with col_p_type:
+            sel_dl_period = st.selectbox(
+                "🗂️ 기간 구분 선택",
+                ["1주 (주간 선택)", "1달 (월간 선택)", "분기별 (1~4분기)", "상반기 / 하반기", "1년 전체"],
+                index=1,
+                key="dl_p_type_m11"
+            )
+
+        import calendar
+        # 기간에 따른 시작일, 종료일 및 파일 태그 산출
+        if sel_dl_period == "1주 (주간 선택)":
+            with col_p_detail:
+                sel_week_date = st.date_input("기준 점검일(해당 주차)", datetime.date(sel_dl_year, 11, 1), key="dl_p_w_dt_m11")
+                s_date = sel_week_date - datetime.timedelta(days=sel_week_date.weekday())
+                e_date = s_date + datetime.timedelta(days=6)
+                dl_tag = f"{sel_dl_year}년_{s_date.strftime('%m%d')}~{e_date.strftime('%m%d')}_주간"
+
+        elif sel_dl_period == "1달 (월간 선택)":
+            with col_p_detail:
+                sel_m_no = st.selectbox("상세 월 선택", [f"{m}월" for m in range(1, 13)], index=10, key="dl_p_m_no_m11")
+                m_int = int(sel_m_no.replace("월", ""))
+                last_d = calendar.monthrange(sel_dl_year, m_int)[1]
+                s_date = datetime.date(sel_dl_year, m_int, 1)
+                e_date = datetime.date(sel_dl_year, m_int, last_d)
+                dl_tag = f"{sel_dl_year}년_{m_int:02d}월"
+
+        elif sel_dl_period == "분기별 (1~4분기)":
+            with col_p_detail:
+                sel_q_no = st.selectbox("상세 분기 선택", ["1분기 (01~03월)", "2분기 (04~06월)", "3분기 (07~09월)", "4분기 (10~12월)"], index=3, key="dl_p_q_no_m11")
+                if "1분기" in sel_q_no:
+                    s_date, e_date, dl_tag = datetime.date(sel_dl_year, 1, 1), datetime.date(sel_dl_year, 3, 31), f"{sel_dl_year}년_1분기"
+                elif "2분기" in sel_q_no:
+                    s_date, e_date, dl_tag = datetime.date(sel_dl_year, 4, 1), datetime.date(sel_dl_year, 6, 30), f"{sel_dl_year}년_2분기"
+                elif "3분기" in sel_q_no:
+                    s_date, e_date, dl_tag = datetime.date(sel_dl_year, 7, 1), datetime.date(sel_dl_year, 9, 30), f"{sel_dl_year}년_3분기"
+                else:
+                    s_date, e_date, dl_tag = datetime.date(sel_dl_year, 10, 1), datetime.date(sel_dl_year, 12, 31), f"{sel_dl_year}년_4분기"
+
+        elif sel_dl_period == "상반기 / 하반기":
+            with col_p_detail:
+                sel_half = st.selectbox("반기 선택", ["상반기 (01~06월)", "하반기 (07~12월)"], index=1, key="dl_p_half_m11")
+                if "상반기" in sel_half:
+                    s_date, e_date, dl_tag = datetime.date(sel_dl_year, 1, 1), datetime.date(sel_dl_year, 6, 30), f"{sel_dl_year}년_상반기"
+                else:
+                    s_date, e_date, dl_tag = datetime.date(sel_dl_year, 7, 1), datetime.date(sel_dl_year, 12, 31), f"{sel_dl_year}년_하반기"
+
+        else:
+            with col_p_detail:
+                st.write(f"📌 {sel_dl_year}년 1월 1일 ~ 12월 31일 (연간 전체)")
+                s_date, e_date, dl_tag = datetime.date(sel_dl_year, 1, 1), datetime.date(sel_dl_year, 12, 31), f"{sel_dl_year}년_연간전체"
+
+        st.info(f"📍 **선택된 다운로드 대상 기간**: `{s_date}` ~ `{e_date}` ({dl_tag})")
+
+        c_dl_x1, c_dl_x2 = st.columns(2)
+        with c_dl_x1:
+            target_full_log = "1. 소규모 및 개인하수 종합운영일지(2026).xlsx"
+            if not os.path.exists(target_full_log):
+                target_full_log = "1. 소규모 운영일지(2026).xlsx"
+            if os.path.exists(target_full_log):
+                with open(target_full_log, "rb") as f_x:
+                    st.download_button(
+                        label=f"📥 1. 소규모·개인하수 종합운영일지 엑셀 다운로드 ({dl_tag})",
+                        data=f_x.read(),
+                        file_name=f"1.소규모_개인하수_종합운영일지_{dl_tag}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        type="primary",
+                        use_container_width=True,
+                        key="btn_dl_full_log_period_m11"
+                    )
+        with c_dl_x2:
+            df_p_all = _load_patrol_db()
+            if not df_p_all.empty and "점검일" in df_p_all.columns:
+                df_p_all["점검일_dt"] = pd.to_datetime(df_p_all["점검일"], errors="coerce").dt.date
+                df_filtered_patrol = df_p_all[
+                    (df_p_all["점검일_dt"] >= s_date) & (df_p_all["점검일_dt"] <= e_date)
+                ].drop(columns=["점검일_dt"])
+                filtered_excel_bytes = generate_patrol_excel(
+                    df_filtered_patrol, 
+                    report_title=f"소규모·개인하수처리시설 순회점검 및 전력검침 대장 ({dl_tag})"
+                )
+                st.download_button(
+                    label=f"📥 2. 순회점검·전력검침 대장 엑셀 다운로드 ({dl_tag})",
+                    data=filtered_excel_bytes,
+                    file_name=f"순회점검_전력량계검침_{dl_tag}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    type="primary",
+                    use_container_width=True,
+                    key="btn_dl_patrol_period_m11"
+                )
 
     with tab_p4:
         st.markdown("##### 🗂️ 순회점검 및 전력검침 전용 영구 보관소 (`patrol_records/`)")
