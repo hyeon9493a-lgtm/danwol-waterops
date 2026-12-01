@@ -7494,35 +7494,140 @@ elif menu == "🔧 9. 설비 고장이력 · 예방정비(PM) · 예비품(자�
                     st.success(f"✅ 고장 이력 등록 완료 ({new_fid})")
                     st.rerun()
 
-        st.markdown("##### 📋 설비 고장이력 마스터 대장 (직접 수정 가능)")
-        ed_fail_v2 = st.data_editor(df_fail, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_fail_m9")
+                st.markdown("##### 📋 설비 고장이력 스마트 관리대장")
+        st.caption("💡 고장이력이 계속 누적되어도 화면이 아래로 늘어지지 않도록 고정 스크롤, 시설별(본장/소규모/개인하수) 필터링, 가로형 정지시간 시각화 차트를 제공합니다.")
+
+        # 1. 상단 스마트 필터 바 (본장 / 소규모 6개소 / 개인하수 6개소 / 개별 시설 분리)
+        c_flt1, c_flt2, c_flt3, c_flt4 = st.columns([1.3, 1.2, 1.0, 1.5])
+        with c_flt1:
+            flt_grp = st.selectbox(
+                "🏛️ 시설 구분 필터",
+                ["전체 시설", "🏢 단월 본장", "🏡 소규모 (6개소)", "🛖 개인하수 (6개소)", "🔍 개별 시설 선택"],
+                index=0,
+                key="m9_flt_grp"
+            )
+        with c_flt2:
+            if flt_grp == "🔍 개별 시설 선택":
+                all_fac_choices = [MAIN_PLANT] + SMALL_PLANTS + PRIVATE_PLANTS
+                sel_indiv_fac = st.selectbox("개별 시설 선택", all_fac_choices, key="m9_sel_indiv_fac")
+            elif flt_grp == "🏡 소규모 (6개소)":
+                sel_indiv_fac = st.selectbox("소규모 세부 선택", ["소규모 6개소 전체"] + SMALL_PLANTS, key="m9_sel_sm_sub")
+            elif flt_grp == "🛖 개인하수 (6개소)":
+                sel_indiv_fac = st.selectbox("개인하수 세부 선택", ["개인하수 6개소 전체"] + PRIVATE_PLANTS, key="m9_sel_pr_sub")
+            else:
+                st.selectbox("세부 시설", ["전체"], disabled=True, key="m9_sel_dis")
+                sel_indiv_fac = None
+        with c_flt3:
+            flt_status = st.selectbox("상태 필터", ["전체 상태", "조치진행/대기중", "조치완료"], key="m9_flt_status")
+        with c_flt4:
+            c_vlimit, c_search = st.columns([1.1, 1.6])
+            with c_vlimit:
+                flt_limit = st.selectbox("표시 건수", [5, 10, 20, "전체 보기"], index=1, key="m9_flt_limit")
+            with c_search:
+                flt_search_kw = st.text_input("설비/증상 검색", placeholder="예: 펌프, 압축기", key="m9_flt_kw")
+
+        # 필터링 로직
+        df_filtered = df_fail.copy()
+        fac_str_s = df_filtered["시설명"].astype(str)
+
+        if flt_grp == "🏢 단월 본장":
+            df_filtered = df_filtered[fac_str_s.str.contains("단월|본장", na=False)]
+        elif flt_grp == "🏡 소규모 (6개소)":
+            if sel_indiv_fac and sel_indiv_fac != "소규모 6개소 전체":
+                df_filtered = df_filtered[fac_str_s.str.contains(sel_indiv_fac, na=False)]
+            else:
+                df_filtered = df_filtered[fac_str_s.apply(lambda x: any(s in str(x) for s in SMALL_PLANTS))]
+        elif flt_grp == "🛖 개인하수 (6개소)":
+            if sel_indiv_fac and sel_indiv_fac != "개인하수 6개소 전체":
+                df_filtered = df_filtered[fac_str_s.str.contains(sel_indiv_fac, na=False)]
+            else:
+                df_filtered = df_filtered[fac_str_s.apply(lambda x: any(p in str(x) for p in PRIVATE_PLANTS))]
+        elif flt_grp == "🔍 개별 시설 선택" and sel_indiv_fac:
+            df_filtered = df_filtered[fac_str_s.str.contains(sel_indiv_fac, na=False)]
+
+        if flt_status == "조치진행/대기중":
+            df_filtered = df_filtered[df_filtered["조치상태"].astype(str).str.contains("진행|대기|미조치", na=False)]
+        elif flt_status == "조치완료":
+            df_filtered = df_filtered[df_filtered["조치상태"].astype(str).str.contains("완료|정상", na=False)]
+
+        if flt_search_kw.strip():
+            q_k = flt_search_kw.strip().lower()
+            df_filtered = df_filtered[
+                df_filtered.apply(lambda row: q_k in " ".join(row.astype(str).values).lower(), axis=1)
+            ]
+
+        if "발생일" in df_filtered.columns:
+            df_filtered = df_filtered.sort_values(by="발생일", ascending=False)
+
+        # 2. 상단 집계 요약 메트릭
+        tot_cnt_f = len(df_filtered)
+        ing_cnt_f = len(df_filtered[df_filtered["조치상태"].astype(str).str.contains("진행|대기|미조치", na=False)])
+        done_cnt_f = tot_cnt_f - ing_cnt_f
+        tot_dt_f = pd.to_numeric(df_filtered.get("정지시간_h", 0), errors="coerce").fillna(0.0).sum()
+
+        sm1, sm2, sm3, sm4 = st.columns(4)
+        sm1.metric("선택 구분 고장 건수", f"{tot_cnt_f}건")
+        sm2.metric("조치 진행/대기중", f"{ing_cnt_f}건", delta=f"{ing_cnt_f}건 주의" if ing_cnt_f > 0 else "정상", delta_color="inverse")
+        sm3.metric("조치 완료", f"{done_cnt_f}건")
+        sm4.metric("누적 정지시간", f"{tot_dt_f:.1f}시간")
+
+        # 3. 데이터 표시 (고정 높이 320px 스크롤로 화면 늘어짐 방지)
+        df_show_f = df_filtered if flt_limit == "전체 보기" else df_filtered.head(int(flt_limit))
+        st.caption(f"조회 결과: {flt_grp} 총 **{tot_cnt_f}**건 중 최근 **{len(df_show_f)}**건 화면 표시")
+
+        ed_fail_v2 = st.data_editor(df_show_f, num_rows="dynamic", use_container_width=True, hide_index=True, height=320, key="ed_fail_m9")
         if st.button("💾 고장이력 수정사항 최종 저장", type="primary", key="btn_save_fail_m9"):
-            ed_fail_v2.to_csv(FAIL_DB, index=False, encoding="utf-8-sig")
-            log_audit_event("설비 고장이력 저장", st.session_state.get("user_name"), f"총 {len(ed_fail_v2)}건")
-            st.success("✅ 고장이력 마스터 DB가 저장되었습니다.")
+            # 전체 마스터 DB에 수정한 행들 병합 저장
+            if os.path.exists(FAIL_DB):
+                df_master_fail = pd.read_csv(FAIL_DB)
+                df_master_fail = pd.concat([df_master_fail, ed_fail_v2], ignore_index=True).drop_duplicates(subset=["고장ID"], keep="last")
+            else:
+                df_master_fail = ed_fail_v2
+            df_master_fail.to_csv(FAIL_DB, index=False, encoding="utf-8-sig")
+            log_audit_event("설비 고장이력 저장", st.session_state.get("user_name"), f"수정 저장 반영")
+            st.success("✅ 고장이력 마스터 DB가 업데이트되었습니다.")
             st.rerun()
 
-        if not ed_fail_v2.empty:
-            df_fp = ed_fail_v2.copy()
+        # 4. 세련된 가로형 바 차트 (Horizontal Bar Chart) 시각화
+        if not df_show_f.empty:
+            df_fp = df_show_f.copy()
             df_fp["정지시간_h"] = pd.to_numeric(df_fp["정지시간_h"], errors="coerce").fillna(0.0)
-            df_fp["라벨"] = df_fp["시설명"].astype(str) + "·" + df_fp["설비명"].astype(str).str.slice(0, 14)
+            df_fp["라벨"] = df_fp["시설명"].astype(str) + " · " + df_fp["설비명"].astype(str)
+            # 최근 10건 내외로 시각화
+            df_fp_plot = df_fp.head(10).iloc[::-1]
+
+            colors_palette = [
+                "#EF4444" if h >= 6.0 else ("#0284C7" if h >= 3.0 else "#38BDF8")
+                for h in df_fp_plot["정지시간_h"]
+            ]
+
             fig_f9 = go.Figure()
             fig_f9.add_trace(go.Bar(
-                x=df_fp["라벨"],
-                y=df_fp["정지시간_h"],
-                text=[f"{v:.1f}h" for v in df_fp["정지시간_h"]],
+                y=df_fp_plot["라벨"],
+                x=df_fp_plot["정지시간_h"],
+                orientation="h",
+                text=[f"<b>{v:.1f}h</b>" for v in df_fp_plot["정지시간_h"]],
                 textposition="outside",
-                marker_color="#0284C7",
+                marker=dict(
+                    color=colors_palette,
+                    line=dict(color="rgba(255, 255, 255, 0.8)", width=1)
+                ),
+                hovertemplate="<b>%{y}</b><br>정지시간: %{x}시간<extra></extra>",
                 name="정지시간(h)",
             ))
-            max_h9 = max(2.0, float(df_fp["정지시간_h"].max()) * 1.28)
+            max_h9 = max(4.0, float(df_fp_plot["정지시간_h"].max()) * 1.35)
             fig_f9.update_layout(
-                height=380,
-                margin=dict(l=20, r=20, t=65, b=85),
+                title=dict(
+                    text="<b>주요 설비 고장 정지시간 현황 (Downtime Analysis)</b>",
+                    font=dict(size=15, color="#0F172A"),
+                    x=0.01
+                ),
+                height=320,
+                margin=dict(l=20, r=40, t=50, b=40),
                 plot_bgcolor="#FFFFFF",
-                paper_bgcolor="#FFFFFF",
-                xaxis=dict(title="", tickangle=-25, tickfont=dict(size=11)),
-                yaxis=dict(title="정지시간 (시간)", range=[0, max_h9], showgrid=True, gridcolor="#F1F5F9"),
+                paper_bgcolor="#F8FAFC",
+                xaxis=dict(title="정지시간 (시간)", range=[0, max_h9], showgrid=True, gridcolor="#E2E8F0"),
+                yaxis=dict(title="", tickfont=dict(size=11, color="#1E293B")),
                 showlegend=False,
             )
             st.plotly_chart(fig_f9, use_container_width=True)
@@ -7542,7 +7647,7 @@ elif menu == "🔧 9. 설비 고장이력 · 예방정비(PM) · 예비품(자�
             with c_gen_b1:
                 st.caption(f"💡 {ai_fr_draft['학습안내']} | 누적 학습된 현장보고서: **{len(df_fr_learn)}건**")
             with c_gen_b2:
-                if st.button("⚡  AI 현장보고서 자동 생성", type="primary", use_container_width=True, key="btn_m9_ai_gen_fr"):
+                if st.button("⚡ TBM 방식 AI 현장보고서 자동 생성", type="primary", use_container_width=True, key="btn_m9_ai_gen_fr"):
                     st.session_state["rep_doc_title"] = "현장보고서(단월 증설 관제설비 추가설치 건의)"
                     st.session_state["rep_plant_name"] = str(target_f_row.get("시설명", "단월공공하수처리시설"))
                     st.session_state["rep_agenda"] = ai_fr_draft["안건명"]
