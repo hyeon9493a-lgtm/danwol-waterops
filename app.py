@@ -480,6 +480,7 @@ def append_to_master_db(fac, df_new):
         except Exception:
             df_comb = df_new.copy()
     else:
+<<<<<<< HEAD
         df_comb = df_new.copy()
 
     # 같은 (시설명, 날짜)에 대해 기존 값과 신규 값을 병합하되 신규 값이 있으면 갱신하고, 신규 값이 NaN이면 기존 비어있지 않은 값 보존
@@ -504,6 +505,10 @@ def append_to_master_db(fac, df_new):
 
     df_final.sort_values(by=['시설명', '날짜']).to_csv(MASTER_ACCUM_DB, index=False, encoding='utf-8-sig')
     trigger_auto_backup("운영일지 마스터DB 저장")
+=======
+        df_comb = df_new.drop_duplicates(subset=['시설명', '날짜'])
+    df_comb.sort_values(by=['시설명', '날짜']).to_csv(MASTER_ACCUM_DB, index=False, encoding='utf-8-sig'); trigger_auto_backup("운영일지 마스터DB 저장")
+>>>>>>> db6431b9c0f9b3aa8314ccec82df83f4cf7381cb
 
 PATROL_DB = "danwol_patrol_checklist_master.csv"
 PATROL_COLS = [
