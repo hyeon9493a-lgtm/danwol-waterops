@@ -3882,6 +3882,7 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
         st.divider()
         st.markdown(f"##### 📊 {wq_yr}년 {wq_mo}월 수질월보 및 월간유량 집계표 (평균 · 최대 · 최소 · 월유입총량 자동산출)")
         import calendar
+        ym_wq = f"{wq_yr}-{wq_mo:02d}"
         last_d_wq = calendar.monthrange(wq_yr, wq_mo)[1]
         s_dt_wq = f"{wq_yr}-{wq_mo:02d}-01"
         e_dt_wq = f"{wq_yr}-{wq_mo:02d}-{last_d_wq:02d}"
@@ -3957,7 +3958,7 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
         pr_summary = []
         priv_cap_map = {"석산리": "30톤/일", "음지": "15톤/일", "양지": "15톤/일", "복지회관": "10톤/일", "인이피": "10톤/일", "돌고개": "15톤/일"}
         for fac in PRIVATE_PLANTS:
-            df_pf = get_master_data(fac, f"{ym_wq}-01", f"{ym_wq}-31")
+            df_pf = get_master_data(fac, s_dt_wq, e_dt_wq)
             if df_pf.empty:
                 # 해당 월 데이터가 없을 경우 가장 최근 측정 데이터를 참조하여 표시
                 df_pf_all = get_master_data(fac)
