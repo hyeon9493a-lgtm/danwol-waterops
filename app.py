@@ -7309,28 +7309,52 @@ elif menu == "💊 7. 약품 단가·구매·사용 관리 및 약품검수확�
         # --- 메인 편집 표 (자유 행 추가/수정/삭제) ---
         st.markdown(f"##### 📋 [{price_yr}년] 국가하수도 공인 약품사용 관리대장 (직접 수정 및 행 추가)")
         df_use_clean = df_use_cur.copy() if not df_use_cur.empty else pd.DataFrame(columns=["날짜", "약품", "사용량(kg)", "비용(원)", "사용장소", "사유"])
-        df_use_clean["사용량(kg)"] = pd.to_numeric(df_use_clean["사용량(kg)"], errors="coerce").fillna(0.0)
-        df_use_clean["비용(원)"] = pd.to_numeric(df_use_clean["비용(원)"], errors="coerce").fillna(0.0)
-        df_use_clean["날짜"] = df_use_clean["날짜"].astype(str).replace(["nan", "None"], "")
-        df_use_clean["약품"] = df_use_clean["약품"].astype(str).replace(["nan", "None"], "")
+        for col_req in ["날짜", "약품", "사용량(kg)", "비용(원)", "사용장소", "사유"]:
+            if col_req not in df_use_clean.columns:
+                df_use_clean[col_req] = "" if col_req not in ["사용량(kg)", "비용(원)"] else 0.0
+        df_use_clean = df_use_clean[["날짜", "약품", "사용량(kg)", "비용(원)", "사용장소", "사유"]].reset_index(drop=True)
+        df_use_clean["사용량(kg)"] = pd.to_numeric(df_use_clean["사용량(kg)"], errors="coerce").fillna(0.0).clip(lower=0.0)
+        df_use_clean["비용(원)"] = pd.to_numeric(df_use_clean["비용(원)"], errors="coerce").fillna(0.0).clip(lower=0.0)
+        df_use_clean["날짜"] = df_use_clean["날짜"].fillna("").astype(str).replace(["nan", "None", "NaT"], "").str.strip()
+        df_use_clean["약품"] = df_use_clean["약품"].fillna("").astype(str).replace(["nan", "None"], "").str.strip()
+        df_use_clean["사용장소"] = df_use_clean["사용장소"].fillna("").astype(str).replace(["nan", "None"], "").str.strip()
+        df_use_clean["사유"] = df_use_clean["사유"].fillna("").astype(str).replace(["nan", "None"], "").str.strip()
         use_existing_chems = [str(x).strip() for x in df_use_clean["약품"].unique() if str(x).strip() and str(x) != "nan"]
-        safe_use_chem_options = list(dict.fromkeys(KHAS_CHEM_CODES + use_existing_chems))
+        safe_use_chem_options = [""] + list(dict.fromkeys(KHAS_CHEM_CODES + use_existing_chems))
 
-        ed_use_df = st.data_editor(
-            df_use_clean,
-            num_rows="dynamic",
-            use_container_width=True,
-            hide_index=True,
-            key=f"ed_khas_use_{price_yr}",
-            column_config={
-                "날짜": st.column_config.TextColumn("날짜 (YYYY-MM-DD)"),
-                "약품": st.column_config.SelectboxColumn("약품", options=safe_use_chem_options),
-                "사용량(kg)": st.column_config.NumberColumn("사용량(kg)", min_value=0.0, step=1.0),
-                "비용(원)": st.column_config.NumberColumn("비용(원)", min_value=0.0, step=100.0),
-                "사용장소": st.column_config.TextColumn("사용장소"),
-                "사유": st.column_config.TextColumn("사유")
-            }
-        )
+        try:
+            ed_use_df = st.data_editor(
+                df_use_clean,
+                num_rows="dynamic",
+                use_container_width=True,
+                hide_index=True,
+                key=f"ed_khas_use_{price_yr}",
+                column_config={
+                    "날짜": st.column_config.TextColumn("날짜 (YYYY-MM-DD)"),
+                    "약품": st.column_config.SelectboxColumn("약품", options=safe_use_chem_options),
+                    "사용량(kg)": st.column_config.NumberColumn("사용량(kg)", min_value=0.0, step=1.0),
+                    "비용(원)": st.column_config.NumberColumn("비용(원)", min_value=0.0, step=100.0),
+                    "사용장소": st.column_config.TextColumn("사용장소"),
+                    "사유": st.column_config.TextColumn("사유")
+                }
+            )
+        except Exception:
+            st.session_state.pop(f"ed_khas_use_{price_yr}", None)
+            ed_use_df = st.data_editor(
+                df_use_clean,
+                num_rows="dynamic",
+                use_container_width=True,
+                hide_index=True,
+                key=f"ed_khas_use_{price_yr}_reset",
+                column_config={
+                    "날짜": st.column_config.TextColumn("날짜 (YYYY-MM-DD)"),
+                    "약품": st.column_config.SelectboxColumn("약품", options=safe_use_chem_options),
+                    "사용량(kg)": st.column_config.NumberColumn("사용량(kg)", min_value=0.0, step=1.0),
+                    "비용(원)": st.column_config.NumberColumn("비용(원)", min_value=0.0, step=100.0),
+                    "사용장소": st.column_config.TextColumn("사용장소"),
+                    "사유": st.column_config.TextColumn("사유")
+                }
+            )
 
         c_us1, c_us2, c_us3 = st.columns(3)
         with c_us1:
