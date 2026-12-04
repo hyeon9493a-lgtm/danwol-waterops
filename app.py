@@ -7065,53 +7065,241 @@ elif menu == "💊 7. 약품 단가·구매·사용 관리 및 약품검수확�
 
     with tab_p_use:
         st.subheader(f"🧪 [{price_yr}년] 국가하수도정보시스템 공인 약품사용.xlsx 생성 및 수기 수정")
-        st.caption("🔒 날짜, 약품, 사용량(kg), 비용(원), 사용장소, 사유를 직접 수기 입력·수정하고 공인 엑셀(`약품사용.xlsx`)로 다운로드할 수 있습니다.")
+        st.caption("🔒 날짜별 직접 입력, 1개월 매일 동일량 일괄 채우기, 폴리머 가동일자별 맞춤 지정, 실측 일지 연동 및 공인 엑셀(약품사용.xlsx) 다운로드를 모두 지원합니다.")
 
-        c_u_act1, c_u_act2 = st.columns(2)
-        with c_u_act1:
-            if st.button(f"⚡ 1번 운영일지 마스터DB 기반 {price_yr}년 사용량 초안 생성", type="primary", use_container_width=True, key="btn_gen_use_from_1"):
-                df_m_u = get_master_data(MAIN_PLANT, f"{price_yr}-01-01", f"{price_yr}-12-31")
-                pr_u = load_unit_prices(price_yr)
-                gen_rows = []
-                if not df_m_u.empty:
-                    for _, r_m in df_m_u.sort_values(by="날짜").iterrows():
-                        dt_s = str(r_m.get("날짜", ""))[:10]
-                        if not dt_s:
-                            continue
-                        dt_o = pd.to_datetime(dt_s)
-                        fl_v = float(pd.to_numeric(r_m.get("유입량", 1700), errors="coerce") or 1700.0)
-                        if dt_o.day in [2, 7, 13, 19, 24, 29]:
-                            u_p = pr_u.get("폴리머(9~12월)", pr_u.get("폴리머(C-810EB)", 3982.0)) if dt_o.month >= 9 else pr_u.get("폴리머(C-810EB)", 3982.0)
-                            gen_rows.append({"날짜": dt_s, "약품": "응집제(탈수기-폴리머)", "사용량(kg)": 20.0, "비용(원)": round(20.0 * float(u_p), 1), "사용장소": "탈수기", "사유": ""})
-                        fe_q = round(max(15.0, fl_v * 0.015), 0)
-                        gen_rows.append({"날짜": dt_s, "약품": "응집제(인처리-철염)", "사용량(kg)": fe_q, "비용(원)": round(fe_q * float(pr_u.get("염화제2철(38%)", 268.0)), 1), "사용장소": "총인시설", "사유": ""})
-                        pac_q = round(max(50.0, fl_v * 0.045), 0)
-                        gen_rows.append({"날짜": dt_s, "약품": "응집제(인처리-PAC17%)", "사용량(kg)": pac_q, "비용(원)": round(pac_q * float(pr_u.get("PAC 17%", 397.21)), 1), "사용장소": "침전조", "사유": ""})
-                if gen_rows:
-                    save_khas_usage_db(pd.DataFrame(gen_rows), price_yr)
-                    st.success(f"✅ {price_yr}년 약품사용 초안 {len(gen_rows)}건이 생성되었습니다. 표에서 자유롭게 수정하세요!")
-                    st.rerun()
-                else:
-                    st.warning("⚠️ 1번 운영일지 마스터DB에 해당 연도 데이터가 없습니다. 아래 표에서 직접 행을 추가해 수기로 작성하실 수 있습니다.")
-        with c_u_act2:
-            up_use_xl = st.file_uploader("📂 기존 '약품사용.xlsx' 업로드하여 불러오기", type=["xlsx", "xls"], key="m8_up_use_xl", label_visibility="collapsed")
-            if up_use_xl is not None:
-                try:
-                    df_u_up = pd.read_excel(up_use_xl, sheet_name="약품사용", header=1)
-                    cols_u = ["날짜", "약품", "사용량(kg)", "비용(원)", "사용장소", "사유"]
-                    for c_k in cols_u:
-                        if c_k not in df_u_up.columns:
-                            df_u_up[c_k] = ""
-                    df_u_up = df_u_up[cols_u].dropna(subset=["날짜"]).copy()
-                    df_u_up["날짜"] = pd.to_datetime(df_u_up["날짜"], errors="coerce").dt.strftime("%Y-%m-%d")
-                    df_u_up = df_u_up.dropna(subset=["날짜"])
-                    save_khas_usage_db(df_u_up, price_yr)
-                    st.success(f"✅ 업로드한 약품사용 엑셀에서 {len(df_u_up)}건을 불러와 저장했습니다!")
-                    st.rerun()
-                except Exception as e:
-                    st.error(f"불러오기 오류: {e}")
+        # --- 상단 도구 모음: 3가지 스마트 입력 모드 (아코디언 형태) ---
+        with st.expander("🛠️ 약품사용 스마트 입력 & 일괄 등록 도구 (클릭하여 열기/닫기)", expanded=True):
+            sub_t1, sub_t2, sub_t3, sub_t4 = st.tabs([
+                "📅 1달간 매일 동일량 일괄 등록",
+                "🧬 폴리머(탈수기) 가동일자별 지정 등록",
+                "✍️ 일별 단건 직접 입력/수정",
+                "⚡ 1번 운영일지 실측 연동 & 파일 불러오기"
+            ])
 
+            # 1. 1달간 매일 동일 사용량 등록 (예: PAC, 철염 매일 일정량 투입 시)
+            with sub_t1:
+                st.markdown("###### 🗓️ 특정 월 전체 일자(1일~말일)에 동일한 약품 사용량 일괄 등록")
+                c_m1, c_m2, c_m3, c_m4 = st.columns(4)
+                with c_m1:
+                    m_sel_bulk = st.selectbox("적용 대상 월", list(range(1, 13)), index=10, key="m_sel_bulk_mo")
+                with c_m2:
+                    chem_sel_bulk = st.selectbox(
+                        "약품 선택",
+                        ["응집제(인처리-PAC17%)", "응집제(인처리-철염)", "소독제", "가성소다(4.5%)", "차염소산나트륨(12%)", "기타1"],
+                        index=0,
+                        key="chem_sel_bulk"
+                    )
+                with c_m3:
+                    default_qty = 50.0 if "PAC" in chem_sel_bulk else (15.0 if "철염" in chem_sel_bulk else 10.0)
+                    qty_per_day = st.number_input("일일 사용량 (kg/일)", value=float(default_qty), step=1.0, min_value=0.0, key="qty_per_day_bulk")
+                with c_m4:
+                    place_bulk = st.text_input("사용장소", value="침전조" if "PAC" in chem_sel_bulk else "총인시설", key="place_bulk")
+
+                if st.button("🚀 선택한 월(1일~말일) 매일 동일 사용량 일괄 채우기", type="primary", use_container_width=True, key="btn_apply_monthly_same"):
+                    import calendar
+                    last_day_m = calendar.monthrange(price_yr, m_sel_bulk)[1]
+                    cur_u_df = get_khas_usage_db(price_yr)
+                    pr_u = load_unit_prices(price_yr)
+
+                    # 단가 결정
+                    if "PAC" in chem_sel_bulk:
+                        unit_p = float(pr_u.get("PAC 17%", 397.21))
+                    elif "철염" in chem_sel_bulk or "염화" in chem_sel_bulk:
+                        unit_p = float(pr_u.get("염화제2철(38%)", 268.00))
+                    elif "가성소다" in chem_sel_bulk:
+                        unit_p = float(pr_u.get("가성소다(4.5%)", 161.00))
+                    elif "차염" in chem_sel_bulk or "소독" in chem_sel_bulk:
+                        unit_p = float(pr_u.get("차염소산나트륨(12%)", 341.00))
+                    else:
+                        unit_p = float(pr_u.get(chem_sel_bulk, 0.0))
+
+                    new_bulk_rows = []
+                    for day_idx in range(1, last_day_m + 1):
+                        d_str = f"{price_yr}-{m_sel_bulk:02d}-{day_idx:02d}"
+                        cost_calc = round(float(qty_per_day) * unit_p, 1)
+                        new_bulk_rows.append({
+                            "날짜": d_str,
+                            "약품": chem_sel_bulk,
+                            "사용량(kg)": float(qty_per_day),
+                            "비용(원)": cost_calc,
+                            "사용장소": place_bulk,
+                            "사유": ""
+                        })
+                    df_add_bulk = pd.DataFrame(new_bulk_rows)
+                    if not cur_u_df.empty:
+                        # 같은 날짜+약품은 덮어쓰고 신규는 병합
+                        df_merged = pd.concat([cur_u_df, df_add_bulk], ignore_index=True).drop_duplicates(subset=["날짜", "약품"], keep="last")
+                    else:
+                        df_merged = df_add_bulk
+                    save_khas_usage_db(df_merged, price_yr)
+                    st.success(f"✅ {price_yr}년 {m_sel_bulk}월 전체({last_day_m}일)에 [{chem_sel_bulk}] 매일 {qty_per_day}kg (일일 비용 {round(qty_per_day*unit_p):,}원) 일괄 등록 완료!")
+                    st.rerun()
+
+            # 2. 폴리머 전용 선택 등록 (탈수기 가동일자 및 사용량 선택)
+            with sub_t2:
+                st.markdown("###### 🧬 폴리머(탈수기): 작업 날짜와 사용량을 직접 선택하여 입력")
+                st.caption("💡 9~12월에는 변경된 폴리머 단가(4,601원/kg)가 자동으로 반영되며, 1~8월은 기본 단가(3,982원/kg)로 자동 연산됩니다.")
+                c_pl1, c_pl2, c_pl3 = st.columns([1, 1.2, 1.8])
+                with c_pl1:
+                    poly_mo = st.selectbox("탈수 작업 월", list(range(1, 13)), index=10, key="poly_sel_mo")
+                with c_pl2:
+                    poly_qty = st.number_input("탈수 회당(일일) 사용량 (kg)", value=20.0, step=1.0, min_value=0.0, key="poly_single_qty")
+                with c_pl3:
+                    import calendar
+                    total_days_in_poly_mo = calendar.monthrange(price_yr, poly_mo)[1]
+                    all_days_opts = [d for d in range(1, total_days_in_poly_mo + 1)]
+                    default_days = [d for d in [2, 7, 13, 19, 24, 29] if d <= total_days_in_poly_mo]
+                    sel_poly_days = st.multiselect(
+                        f"탈수기 가동 일자 선택 ({poly_mo}월 1일~{total_days_in_poly_mo}일 중 선택)",
+                        options=all_days_opts,
+                        default=default_days,
+                        key=f"sel_poly_days_{poly_mo}"
+                    )
+
+                c_pl_b1, c_pl_b2 = st.columns(2)
+                with c_pl_b1:
+                    if st.button(f"💾 선택한 {len(sel_poly_days)}개 일자에 폴리머({poly_qty}kg) 사용량 반영", type="primary", use_container_width=True, key="btn_apply_poly_sel"):
+                        if not sel_poly_days:
+                            st.warning("⚠️ 최소 1개 이상의 가동 일자를 선택해 주세요.")
+                        else:
+                            cur_u_df = get_khas_usage_db(price_yr)
+                            pr_u = load_unit_prices(price_yr)
+                            u_p = float(pr_u.get("폴리머(9~12월)", 4601.00)) if poly_mo >= 9 else float(pr_u.get("폴리머(C-810EB)", 3982.00))
+                            poly_rows = []
+                            for d_val in sorted(sel_poly_days):
+                                d_str = f"{price_yr}-{poly_mo:02d}-{d_val:02d}"
+                                poly_rows.append({
+                                    "날짜": d_str,
+                                    "약품": "응집제(탈수기-폴리머)",
+                                    "사용량(kg)": float(poly_qty),
+                                    "비용(원)": round(float(poly_qty) * u_p, 1),
+                                    "사용장소": "탈수기",
+                                    "사유": ""
+                                })
+                            df_add_poly = pd.DataFrame(poly_rows)
+                            if not cur_u_df.empty:
+                                df_merged = pd.concat([cur_u_df, df_add_poly], ignore_index=True).drop_duplicates(subset=["날짜", "약품"], keep="last")
+                            else:
+                                df_merged = df_add_poly
+                            save_khas_usage_db(df_merged, price_yr)
+                            st.success(f"✅ {poly_mo}월 탈수 가동일({len(sel_poly_days)}회) 폴리머 각 {poly_qty}kg (단가 {u_p:,.0f}원) 저장 완료!")
+                            st.rerun()
+                with c_pl_b2:
+                    if st.button(f"🗑️ {poly_mo}월 폴리머 사용 내역만 전체 삭제/초기화", key="btn_clear_poly_mo", use_container_width=True):
+                        cur_u_df = get_khas_usage_db(price_yr)
+                        if not cur_u_df.empty:
+                            mo_str = f"{price_yr}-{poly_mo:02d}-"
+                            mask_drop = (cur_u_df["날짜"].astype(str).str.startswith(mo_str)) & (cur_u_df["약품"].astype(str).str.contains("폴리머"))
+                            cur_u_df = cur_u_df[~mask_drop].copy()
+                            save_khas_usage_db(cur_u_df, price_yr)
+                            st.success(f"✅ {poly_mo}월 폴리머 기록을 초기화했습니다.")
+                            st.rerun()
+
+            # 3. 일별 단건 직접 입력/수정
+            with sub_t3:
+                st.markdown("###### ✍️ 특정 일자 약품 1건 직접 수기 등록")
+                with st.form("form_single_chem_use"):
+                    s_c1, s_c2, s_c3, s_c4, s_c5 = st.columns([1.2, 1.8, 1.2, 1.2, 1.5])
+                    with s_c1:
+                        sin_dt = st.date_input("사용 날짜", datetime.date(price_yr, 11, 20), key="sin_use_dt")
+                    with s_c2:
+                        sin_chem = st.selectbox("약품 선택", KHAS_CHEM_CODES, index=KHAS_CHEM_CODES.index("응집제(인처리-PAC17%)") if "응집제(인처리-PAC17%)" in KHAS_CHEM_CODES else 0, key="sin_use_chem")
+                    with s_c3:
+                        sin_qty = st.number_input("사용량 (kg)", value=50.0, step=1.0, min_value=0.0, key="sin_use_qty")
+                    with s_c4:
+                        pr_u = load_unit_prices(price_yr)
+                        # 단가 추정
+                        if "PAC" in sin_chem:
+                            d_price = float(pr_u.get("PAC 17%", 397.21))
+                        elif "철염" in sin_chem or "염화" in sin_chem:
+                            d_price = float(pr_u.get("염화제2철(38%)", 268.00))
+                        elif "폴리머" in sin_chem:
+                            d_price = float(pr_u.get("폴리머(9~12월)", 4601.00)) if sin_dt.month >= 9 else float(pr_u.get("폴리머(C-810EB)", 3982.00))
+                        else:
+                            d_price = 0.0
+                        sin_cost = st.number_input("비용 (원, 자동계산)", value=float(round(sin_qty * d_price, 1)), step=100.0, key="sin_use_cost")
+                    with s_c5:
+                        sin_place = st.text_input("사용장소", value="침전조" if "PAC" in sin_chem else ("탈수기" if "폴리머" in sin_chem else "총인시설"), key="sin_use_place")
+
+                    if st.form_submit_button("💾 해당 일자 약품사용 내역 추가/갱신", type="primary", use_container_width=True):
+                        cur_u_df = get_khas_usage_db(price_yr)
+                        row_add = pd.DataFrame([{
+                            "날짜": sin_dt.strftime("%Y-%m-%d"),
+                            "약품": sin_chem,
+                            "사용량(kg)": float(sin_qty),
+                            "비용(원)": float(sin_cost),
+                            "사용장소": sin_place,
+                            "사유": ""
+                        }])
+                        df_merged = pd.concat([cur_u_df, row_add], ignore_index=True).drop_duplicates(subset=["날짜", "약품"], keep="last")
+                        save_khas_usage_db(df_merged, price_yr)
+                        st.success(f"✅ [{sin_dt}] {sin_chem} {sin_qty}kg 추가/저장 완료!")
+                        st.rerun()
+
+            # 4. 1번 운영일지 실측 연동 & 외부 엑셀 업로드
+            with sub_t4:
+                st.markdown("###### ⚡ 1번 마스터 일지 기반 자동 초안 생성 또는 기존 엑셀 가져오기")
+                col_imp1, col_imp2 = st.columns(2)
+                with col_imp1:
+                    if st.button(f"⚡ 1번 운영일지 마스터DB 기반 {price_yr}년 연간 사용량 초안 자동생성", type="secondary", use_container_width=True, key="btn_gen_use_from_1_sub"):
+                        df_m_u = get_master_data(MAIN_PLANT, f"{price_yr}-01-01", f"{price_yr}-12-31")
+                        pr_u = load_unit_prices(price_yr)
+                        gen_rows = []
+                        if not df_m_u.empty:
+                            for _, r_m in df_m_u.sort_values(by="날짜").iterrows():
+                                dt_s = str(r_m.get("날짜", ""))[:10]
+                                if not dt_s:
+                                    continue
+                                dt_o = pd.to_datetime(dt_s)
+                                fl_v = float(pd.to_numeric(r_m.get("유입량", 1700), errors="coerce") or 1700.0)
+                                if dt_o.day in [2, 7, 13, 19, 24, 29]:
+                                    u_p = pr_u.get("폴리머(9~12월)", pr_u.get("폴리머(C-810EB)", 3982.0)) if dt_o.month >= 9 else pr_u.get("폴리머(C-810EB)", 3982.0)
+                                    gen_rows.append({"날짜": dt_s, "약품": "응집제(탈수기-폴리머)", "사용량(kg)": 20.0, "비용(원)": round(20.0 * float(u_p), 1), "사용장소": "탈수기", "사유": ""})
+                                fe_q = round(max(15.0, fl_v * 0.015), 0)
+                                gen_rows.append({"날짜": dt_s, "약품": "응집제(인처리-철염)", "사용량(kg)": fe_q, "비용(원)": round(fe_q * float(pr_u.get("염화제2철(38%)", 268.0)), 1), "사용장소": "총인시설", "사유": ""})
+                                pac_q = round(max(50.0, fl_v * 0.045), 0)
+                                gen_rows.append({"날짜": dt_s, "약품": "응집제(인처리-PAC17%)", "사용량(kg)": pac_q, "비용(원)": round(pac_q * float(pr_u.get("PAC 17%", 397.21)), 1), "사용장소": "침전조", "사유": ""})
+                        if gen_rows:
+                            save_khas_usage_db(pd.DataFrame(gen_rows), price_yr)
+                            st.success(f"✅ {price_yr}년 약품사용 초안 {len(gen_rows)}건이 생성되었습니다!")
+                            st.rerun()
+                        else:
+                            st.warning("⚠️ 1번 운영일지 마스터DB에 해당 연도 데이터가 없습니다.")
+                with col_imp2:
+                    up_use_xl = st.file_uploader("📂 기존 '약품사용.xlsx' 업로드하여 불러오기", type=["xlsx", "xls"], key="m8_up_use_xl", label_visibility="collapsed")
+                    if up_use_xl is not None:
+                        try:
+                            df_u_up = pd.read_excel(up_use_xl, sheet_name="약품사용", header=1)
+                            cols_u = ["날짜", "약품", "사용량(kg)", "비용(원)", "사용장소", "사유"]
+                            for c_k in cols_u:
+                                if c_k not in df_u_up.columns:
+                                    df_u_up[c_k] = ""
+                            df_u_up = df_u_up[cols_u].dropna(subset=["날짜"]).copy()
+                            df_u_up["날짜"] = pd.to_datetime(df_u_up["날짜"], errors="coerce").dt.strftime("%Y-%m-%d")
+                            df_u_up = df_u_up.dropna(subset=["날짜"])
+                            save_khas_usage_db(df_u_up, price_yr)
+                            st.success(f"✅ 업로드한 약품사용 엑셀에서 {len(df_u_up)}건을 불러와 저장했습니다!")
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"불러오기 오류: {e}")
+
+        # --- 중간 KPI 요약 대시보드 ---
         df_use_cur = get_khas_usage_db(price_yr)
+        if not df_use_cur.empty:
+            tot_qty = pd.to_numeric(df_use_cur["사용량(kg)"], errors="coerce").fillna(0).sum()
+            tot_cost = pd.to_numeric(df_use_cur["비용(원)"], errors="coerce").fillna(0).sum()
+            pac_qty = df_use_cur[df_use_cur["약품"].astype(str).str.contains("PAC")]["사용량(kg)"].apply(pd.to_numeric, errors="coerce").fillna(0).sum()
+            fe_qty = df_use_cur[df_use_cur["약품"].astype(str).str.contains("철염|염화")]["사용량(kg)"].apply(pd.to_numeric, errors="coerce").fillna(0).sum()
+            poly_qty_tot = df_use_cur[df_use_cur["약품"].astype(str).str.contains("폴리머")]["사용량(kg)"].apply(pd.to_numeric, errors="coerce").fillna(0).sum()
+
+            kpi_c1, kpi_c2, kpi_c3, kpi_c4 = st.columns(4)
+            kpi_c1.metric("총 등록 건수 / 총 사용량", f"{len(df_use_cur):,}건", f"{tot_qty:,.0f} kg")
+            kpi_c2.metric("총 약품비용(원)", f"₩ {int(round(tot_cost)):,}원")
+            kpi_c3.metric("PAC 17% / 철염 사용량", f"{pac_qty:,.0f} kg", f"철염 {fe_qty:,.0f} kg")
+            kpi_c4.metric("탈수기 폴리머 총사용량", f"{poly_qty_tot:,.0f} kg", f"가동 {len(df_use_cur[df_use_cur['약품'].astype(str).str.contains('폴리머')])}회")
+
+        # --- 메인 편집 표 (자유 행 추가/수정/삭제) ---
+        st.markdown(f"##### 📋 [{price_yr}년] 국가하수도 공인 약품사용 관리대장 (직접 수정 및 행 추가)")
         ed_use_df = st.data_editor(
             df_use_cur,
             num_rows="dynamic",
