@@ -480,7 +480,6 @@ def append_to_master_db(fac, df_new):
         except Exception:
             df_comb = df_new.copy()
     else:
-<<<<<<< HEAD
         df_comb = df_new.copy()
 
     # 같은 (시설명, 날짜)에 대해 기존 값과 신규 값을 병합하되 신규 값이 있으면 갱신하고, 신규 값이 NaN이면 기존 비어있지 않은 값 보존
@@ -505,10 +504,6 @@ def append_to_master_db(fac, df_new):
 
     df_final.sort_values(by=['시설명', '날짜']).to_csv(MASTER_ACCUM_DB, index=False, encoding='utf-8-sig')
     trigger_auto_backup("운영일지 마스터DB 저장")
-=======
-        df_comb = df_new.drop_duplicates(subset=['시설명', '날짜'])
-    df_comb.sort_values(by=['시설명', '날짜']).to_csv(MASTER_ACCUM_DB, index=False, encoding='utf-8-sig'); trigger_auto_backup("운영일지 마스터DB 저장")
->>>>>>> db6431b9c0f9b3aa8314ccec82df83f4cf7381cb
 
 PATROL_DB = "danwol_patrol_checklist_master.csv"
 PATROL_COLS = [
@@ -605,11 +600,31 @@ def get_master_data(fac, start_date=None, end_date=None):
     if not os.path.exists(MASTER_ACCUM_DB): return pd.DataFrame()
     try:
         df = pd.read_csv(MASTER_ACCUM_DB)
-        df_fac = df[df['시설명'] == fac].copy()
+        df_fac = df[df['시설명'].astype(str).str.strip() == str(fac).strip()].copy()
         if df_fac.empty: return pd.DataFrame()
         df_fac['날짜_dt'] = pd.to_datetime(df_fac['날짜'], errors='coerce')
-        if start_date: df_fac = df_fac[df_fac['날짜_dt'] >= pd.to_datetime(start_date)]
-        if end_date: df_fac = df_fac[df_fac['날짜_dt'] <= pd.to_datetime(end_date)]
+        df_fac = df_fac.dropna(subset=['날짜_dt'])
+        if start_date:
+            try:
+                s_dt = pd.to_datetime(start_date)
+            except Exception:
+                s_dt = pd.to_datetime(f"{str(start_date)[:7]}-01", errors='coerce')
+            if pd.notna(s_dt):
+                df_fac = df_fac[df_fac['날짜_dt'] >= s_dt]
+        if end_date:
+            try:
+                e_dt = pd.to_datetime(end_date)
+            except Exception:
+                import calendar
+                parts = str(end_date).split('-')
+                if len(parts) >= 2:
+                    y_i, m_i = int(parts[0]), int(parts[1])
+                    last_d = calendar.monthrange(y_i, m_i)[1]
+                    e_dt = pd.to_datetime(f"{y_i:04d}-{m_i:02d}-{last_d:02d}", errors='coerce')
+                else:
+                    e_dt = pd.NaT
+            if pd.notna(e_dt):
+                df_fac = df_fac[df_fac['날짜_dt'] <= e_dt]
         return df_fac.sort_values(by='날짜').reset_index(drop=True)
     except Exception:
         return pd.DataFrame()
@@ -3866,11 +3881,23 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
 
         st.divider()
         st.markdown(f"##### 📊 {wq_yr}년 {wq_mo}월 수질월보 및 월간유량 집계표 (평균 · 최대 · 최소 · 월유입총량 자동산출)")
-        ym_wq = f"{wq_yr}-{wq_mo:02d}"
-        df_m_wq = get_master_data(MAIN_PLANT, f"{ym_wq}-01", f"{ym_wq}-31")
+        import calendar
+        last_d_wq = calendar.monthrange(wq_yr, wq_mo)[1]
+        s_dt_wq = f"{wq_yr}-{wq_mo:02d}-01"
+        e_dt_wq = f"{wq_yr}-{wq_mo:02d}-{last_d_wq:02d}"
+
+        df_m_wq = get_master_data(MAIN_PLANT, s_dt_wq, e_dt_wq)
+        m_is_fallback = False
+        if df_m_wq.empty:
+            df_m_all = get_master_data(MAIN_PLANT)
+            if not df_m_all.empty:
+                df_m_wq = df_m_all.tail(31)
+                m_is_fallback = True
+
         sum_rows = []
         if not df_m_wq.empty:
-            st.markdown(f"**🏢 1. 단월공공하수처리시설 수질검사결과 ({wq_mo}월) — 총 {len(df_m_wq)}일치 실측 데이터**")
+            m_status_txt = f"총 {len(df_m_wq)}일치 실측 데이터" if not m_is_fallback else f"최근 누적 데이터 참조 ({wq_mo}월 미입력분 자동연계)"
+            st.markdown(f"**🏢 1. 단월공공하수처리시설 수질검사결과 ({wq_mo}월) — {m_status_txt}**")
             num_cols = ['유입BOD', '유입TOC', '유입SS', '유입TN', '유입TP', '유입대장균', 'MLSS_A', 'MLSS_B',
                         '방류BOD', '방류TOC', '방류SS', '방류TN', '방류TP', '방류대장균', '유입량', '재이용수', '방류량', '수온']
             avail_cols = [c for c in num_cols if c in df_m_wq.columns]
@@ -3897,7 +3924,11 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
         st.markdown(f"**🏡 2. 소규모공공하수처리시설 6개소 월별 수질·유량 현황 ({wq_mo}월)**")
         sm_summary = []
         for fac in SMALL_PLANTS:
-            df_sf = get_master_data(fac, f"{ym_wq}-01", f"{ym_wq}-31")
+            df_sf = get_master_data(fac, s_dt_wq, e_dt_wq)
+            if df_sf.empty:
+                df_sf_all = get_master_data(fac)
+                if not df_sf_all.empty:
+                    df_sf = df_sf_all.tail(10)
             if not df_sf.empty:
                 if '방류량' in df_sf.columns:
                     fl_num = pd.to_numeric(df_sf['방류량'], errors='coerce')
