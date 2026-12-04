@@ -7025,15 +7025,23 @@ elif menu == "💊 7. 약품 단가·구매·사용 관리 및 약품검수확�
                     st.error(f"불러오기 오류: {e}")
 
         df_buy_cur = get_khas_purchase_db(price_yr)
+        df_buy_clean = df_buy_cur.copy() if not df_buy_cur.empty else pd.DataFrame(columns=["날짜", "약품", "구매량(kg)", "비용(원)", "구매형태"])
+        df_buy_clean["구매량(kg)"] = pd.to_numeric(df_buy_clean["구매량(kg)"], errors="coerce").fillna(0.0)
+        df_buy_clean["비용(원)"] = pd.to_numeric(df_buy_clean["비용(원)"], errors="coerce").fillna(0.0)
+        df_buy_clean["날짜"] = df_buy_clean["날짜"].astype(str).replace(["nan", "None"], "")
+        df_buy_clean["약품"] = df_buy_clean["약품"].astype(str).replace(["nan", "None"], "")
+        buy_existing_chems = [str(x).strip() for x in df_buy_clean["약품"].unique() if str(x).strip() and str(x) != "nan"]
+        safe_buy_chem_options = list(dict.fromkeys(KHAS_CHEM_CODES + buy_existing_chems))
+
         ed_buy_df = st.data_editor(
-            df_buy_cur,
+            df_buy_clean,
             num_rows="dynamic",
             use_container_width=True,
             hide_index=True,
             key=f"ed_khas_buy_{price_yr}",
             column_config={
-                "날짜": st.column_config.TextColumn("날짜 (YYYY-MM-DD)", required=True),
-                "약품": st.column_config.SelectboxColumn("약품", options=KHAS_CHEM_CODES, required=True),
+                "날짜": st.column_config.TextColumn("날짜 (YYYY-MM-DD)"),
+                "약품": st.column_config.SelectboxColumn("약품", options=safe_buy_chem_options),
                 "구매량(kg)": st.column_config.NumberColumn("구매량(kg)", min_value=0.0, step=10.0),
                 "비용(원)": st.column_config.NumberColumn("비용(원)", min_value=0.0, step=100.0),
                 "구매형태": st.column_config.TextColumn("구매형태", default="입찰용역")
@@ -7300,15 +7308,23 @@ elif menu == "💊 7. 약품 단가·구매·사용 관리 및 약품검수확�
 
         # --- 메인 편집 표 (자유 행 추가/수정/삭제) ---
         st.markdown(f"##### 📋 [{price_yr}년] 국가하수도 공인 약품사용 관리대장 (직접 수정 및 행 추가)")
+        df_use_clean = df_use_cur.copy() if not df_use_cur.empty else pd.DataFrame(columns=["날짜", "약품", "사용량(kg)", "비용(원)", "사용장소", "사유"])
+        df_use_clean["사용량(kg)"] = pd.to_numeric(df_use_clean["사용량(kg)"], errors="coerce").fillna(0.0)
+        df_use_clean["비용(원)"] = pd.to_numeric(df_use_clean["비용(원)"], errors="coerce").fillna(0.0)
+        df_use_clean["날짜"] = df_use_clean["날짜"].astype(str).replace(["nan", "None"], "")
+        df_use_clean["약품"] = df_use_clean["약품"].astype(str).replace(["nan", "None"], "")
+        use_existing_chems = [str(x).strip() for x in df_use_clean["약품"].unique() if str(x).strip() and str(x) != "nan"]
+        safe_use_chem_options = list(dict.fromkeys(KHAS_CHEM_CODES + use_existing_chems))
+
         ed_use_df = st.data_editor(
-            df_use_cur,
+            df_use_clean,
             num_rows="dynamic",
             use_container_width=True,
             hide_index=True,
             key=f"ed_khas_use_{price_yr}",
             column_config={
-                "날짜": st.column_config.TextColumn("날짜 (YYYY-MM-DD)", required=True),
-                "약품": st.column_config.SelectboxColumn("약품", options=KHAS_CHEM_CODES, required=True),
+                "날짜": st.column_config.TextColumn("날짜 (YYYY-MM-DD)"),
+                "약품": st.column_config.SelectboxColumn("약품", options=safe_use_chem_options),
                 "사용량(kg)": st.column_config.NumberColumn("사용량(kg)", min_value=0.0, step=1.0),
                 "비용(원)": st.column_config.NumberColumn("비용(원)", min_value=0.0, step=100.0),
                 "사용장소": st.column_config.TextColumn("사용장소"),
