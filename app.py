@@ -3839,13 +3839,18 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
 
             st.markdown("---")
             st.markdown("###### ✍️ 개인하수 6개소 (석산리·음지·양지·복지회관·인이피·돌고개) 당월 측정 수질·유량 빠른 수동 등록")
-            _wq_yr_pre = st.session_state.get("wq_yr_sel", 2026)
-            _wq_mo_pre = st.session_state.get("wq_mo_sel", 11)
-            _pm_default_dt = datetime.date(int(_wq_yr_pre), int(_wq_mo_pre), 15)
+            _wq_yr_pre = int(st.session_state.get("wq_yr_sel", 2026))
+            _wq_mo_pre = int(st.session_state.get("wq_mo_sel", 11))
+            _cur_ym_pair = (_wq_yr_pre, _wq_mo_pre)
+            if st.session_state.get("_last_wq_ym_for_pm") != _cur_ym_pair:
+                st.session_state["_last_wq_ym_for_pm"] = _cur_ym_pair
+                st.session_state["pm_dt"] = datetime.date(_wq_yr_pre, _wq_mo_pre, 15)
+            if "pm_dt" not in st.session_state:
+                st.session_state["pm_dt"] = datetime.date(_wq_yr_pre, _wq_mo_pre, 15)
             with st.form("priv_wq_manual_form"):
                 pm1, pm2, pm3, pm4, pm5, pm6, pm7 = st.columns(7)
                 with pm1: p_sel_fac = st.selectbox("개인하수 시설", PRIVATE_PLANTS, key="pm_fac")
-                with pm2: p_sel_dt = st.date_input("측정일자", value=_pm_default_dt, key="pm_dt")
+                with pm2: p_sel_dt = st.date_input("측정일자", key="pm_dt")
                 with pm3: p_in_bod = st.number_input("유입 BOD (mg/L)", value=45.4, step=1.0, format="%.1f", key="pm_ibod")
                 with pm4: p_in_ss = st.number_input("유입 SS (mg/L)", value=41.7, step=1.0, format="%.1f", key="pm_iss")
                 with pm5: p_out_bod = st.number_input("방류 BOD (mg/L)", value=9.8, step=0.5, format="%.1f", key="pm_obod")
@@ -3865,6 +3870,9 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
                         "주간유량": wk_val
                     }])
                     upsert_and_persist_lab_data(p_sel_fac, df_new_p)
+                    st.session_state["_last_wq_ym_for_pm"] = (int(p_sel_dt.year), int(p_sel_dt.month))
+                    st.session_state["wq_yr_sel"] = int(p_sel_dt.year)
+                    st.session_state["wq_mo_sel"] = int(p_sel_dt.month)
                     st.success(f"✅ 개인하수 [{p_sel_fac}] ({p_sel_dt}) 측정 수질·유량이 수질월보 및 월간유량 집계표에 반영되었습니다!")
                     st.rerun()
 
