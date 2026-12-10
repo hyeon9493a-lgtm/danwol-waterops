@@ -5494,15 +5494,59 @@ elif menu == "📡 3. TMS 수질 2·4·6·8시간 후 AI 예측 & 신호등 실�
     with tab_t2:
         df_tms = get_tms_db()
         if df_tms.empty:
-            st.info("💡 현재 저장된 TMS 데이터가 없습니다. (사용자가 입력하지 않은 데이터는 자동 생성하지 않습니다.) 좌측 [📝 입력] 탭에서 데이터를 수동 저장하거나 업로드하시면 그 데이터를 기준으로 실시간 관제가 수행되며, 아래에서는 실시간 AI 예측 시뮬레이터를 바로 테스트하실 수 있습니다.")
-            base_ph, base_bod, base_tn, base_tp, base_ss, base_toc = 7.20, 2.30, 8.45, 0.065, 4.50, 3.10
+            st.info("💡 현재 저장된 TMS 데이터가 없습니다. 아래 **[✏️ 실시간 TMS 기준값 직접 수정 / 시뮬레이션 적용]**에서 값을 바로 수정해 신호등과 2·4·6·8시간 예측을 확인하거나, 마스터 DB에 영구 저장할 수 있습니다.")
+            def_ph, def_bod, def_tn, def_tp, def_ss, def_toc, def_flow = 7.20, 2.30, 8.45, 0.065, 4.50, 3.10, 70.5
+            latest_dt_str = datetime.date.today().strftime('%Y-%m-%d')
+            latest_tm_str = datetime.datetime.now(KST).strftime('%H:%M:%S')
         else:
-            base_ph = float(df_tms['방류pH'].iloc[0]) if '방류pH' in df_tms.columns and pd.notna(df_tms['방류pH'].iloc[0]) else 7.20
-            base_bod = float(df_tms['방류BOD'].iloc[0]) if '방류BOD' in df_tms.columns and pd.notna(df_tms['방류BOD'].iloc[0]) else 2.30
-            base_tn = float(df_tms['방류TN'].iloc[0]) if '방류TN' in df_tms.columns and pd.notna(df_tms['방류TN'].iloc[0]) else 8.45
-            base_tp = float(df_tms['방류TP'].iloc[0]) if '방류TP' in df_tms.columns and pd.notna(df_tms['방류TP'].iloc[0]) else 0.065
-            base_ss = float(df_tms['방류SS'].iloc[0]) if '방류SS' in df_tms.columns and pd.notna(df_tms['방류SS'].iloc[0]) else 4.50
-            base_toc = float(df_tms['방류TOC'].iloc[0]) if '방류TOC' in df_tms.columns and pd.notna(df_tms['방류TOC'].iloc[0]) else 3.10
+            def_ph = float(df_tms['방류pH'].iloc[0]) if '방류pH' in df_tms.columns and pd.notna(df_tms['방류pH'].iloc[0]) else 7.20
+            def_bod = float(df_tms['방류BOD'].iloc[0]) if '방류BOD' in df_tms.columns and pd.notna(df_tms['방류BOD'].iloc[0]) else 2.30
+            def_tn = float(df_tms['방류TN'].iloc[0]) if '방류TN' in df_tms.columns and pd.notna(df_tms['방류TN'].iloc[0]) else 8.45
+            def_tp = float(df_tms['방류TP'].iloc[0]) if '방류TP' in df_tms.columns and pd.notna(df_tms['방류TP'].iloc[0]) else 0.065
+            def_ss = float(df_tms['방류SS'].iloc[0]) if '방류SS' in df_tms.columns and pd.notna(df_tms['방류SS'].iloc[0]) else 4.50
+            def_toc = float(df_tms['방류TOC'].iloc[0]) if '방류TOC' in df_tms.columns and pd.notna(df_tms['방류TOC'].iloc[0]) else 3.10
+            def_flow = float(df_tms['방류유량'].iloc[0]) if '방류유량' in df_tms.columns and pd.notna(df_tms['방류유량'].iloc[0]) else 70.5
+            latest_dt_str = str(df_tms['측정일자'].iloc[0])[:10]
+            latest_tm_str = str(df_tms['측정시각'].iloc[0])
+
+        with st.expander(f"✏️ 실시간 TMS 값 직접 수정 & 신호등/AI 예측 즉시 반영 (기준일시: {latest_dt_str} {latest_tm_str})", expanded=True):
+            c_ed1, c_ed2, c_ed3, c_ed4, c_ed5, c_ed6 = st.columns(6)
+            with c_ed1:
+                base_ph = st.number_input("pH (5.8~8.5)", min_value=0.0, max_value=14.0, value=round(def_ph, 2), step=0.05, format="%.2f", key="tms_live_ph")
+            with c_ed2:
+                base_bod = st.number_input("BOD (mg/L)", min_value=0.0, max_value=500.0, value=round(def_bod, 2), step=0.10, format="%.2f", key="tms_live_bod")
+            with c_ed3:
+                base_tn = st.number_input("T-N (mg/L)", min_value=0.0, max_value=500.0, value=round(def_tn, 2), step=0.05, format="%.2f", key="tms_live_tn")
+            with c_ed4:
+                base_tp = st.number_input("T-P (mg/L)", min_value=0.0, max_value=50.0, value=round(def_tp, 3), step=0.005, format="%.3f", key="tms_live_tp")
+            with c_ed5:
+                base_ss = st.number_input("SS (mg/L)", min_value=0.0, max_value=500.0, value=round(def_ss, 2), step=0.10, format="%.2f", key="tms_live_ss")
+            with c_ed6:
+                base_toc = st.number_input("TOC (mg/L)", min_value=0.0, max_value=500.0, value=round(def_toc, 2), step=0.10, format="%.2f", key="tms_live_toc")
+
+            c_sv1, c_sv2, c_sv3, c_sv4 = st.columns([1.1, 1.1, 1.2, 1.6])
+            with c_sv1:
+                edit_dt = st.date_input("적용 측정일자", value=pd.to_datetime(latest_dt_str).date(), key="tms_live_dt")
+            with c_sv2:
+                edit_tm = st.text_input("적용 측정시각", value=latest_tm_str, key="tms_live_tm")
+            with c_sv3:
+                edit_flow = st.number_input("방류유량 (㎥/h)", min_value=0.0, value=round(def_flow, 1), step=0.5, format="%.1f", key="tms_live_flow")
+            with c_sv4:
+                st.write("")
+                if st.button("💾 수정된 TMS 값을 마스터 DB에 영구 저장", type="primary", use_container_width=True, key="btn_save_live_tms"):
+                    upd_row = pd.DataFrame([{
+                        "측정일자": edit_dt.strftime('%Y-%m-%d'),
+                        "측정시각": edit_tm.strip() or "12:00:00",
+                        "방류pH": float(base_ph), "방류BOD": float(base_bod), "방류TOC": float(base_toc),
+                        "방류SS": float(base_ss), "방류TN": float(base_tn), "방류TP": float(base_tp),
+                        "방류유량": float(edit_flow),
+                        "예측pH_4h": round(float(base_ph), 2), "예측BOD_4h": round(float(base_bod) * 1.02, 2),
+                        "예측SS_4h": round(float(base_ss) * 1.01, 2), "예측TN_4h": round(float(base_tn) * 1.02, 2),
+                        "예측TP_4h": round(float(base_tp) * 1.01, 3), "비고": "관제판 직접수정"
+                    }])
+                    append_to_tms_db(upd_row)
+                    st.success(f"✅ 수정된 TMS 수치({edit_dt.strftime('%Y-%m-%d')} {edit_tm})가 마스터 DB에 영구 저장되었습니다!")
+                    st.rerun()
 
         # 신호등 판정 함수 (정상 / 주의 / 경고)
         def eval_signal(param, val):
@@ -5631,15 +5675,33 @@ elif menu == "📡 3. TMS 수질 2·4·6·8시간 후 AI 예측 & 신호등 실�
                 st.plotly_chart(fig_t, use_container_width=True)
 
     with tab_t3:
-        st.subheader("🗂️ 영구 저장된 TMS 마스터 데이터베이스 열람 및 관리")
+        st.subheader("🗂️ 영구 저장된 TMS 마스터 데이터베이스 열람 · 일괄 수정 · 관리")
         df_all_tms = get_tms_db()
         if not df_all_tms.empty: 
-            st.write(f"📊 **사용자가 저장/동기화한 총 {len(df_all_tms)}건의 TMS 기록이 보관되어 있습니다.**")
-            st.dataframe(df_all_tms, use_container_width=True)
-            col_td1, col_td2 = st.columns([3, 1])
+            st.write(f"📊 **총 {len(df_all_tms)}건의 TMS 기록이 보관되어 있습니다.** (아래 표에서 셀을 더블클릭하여 직접 수정 후 **[💾 수정사항 전체 반영]**을 누르세요)")
+            edited_tms_df = st.data_editor(
+                df_all_tms,
+                num_rows="dynamic",
+                use_container_width=True,
+                key="tms_master_editor"
+            )
+            col_td0, col_td1, col_td2 = st.columns([1.4, 1.6, 1.0])
+            with col_td0:
+                if st.button("💾 표 수정사항 전체 마스터 DB 반영", type="primary", use_container_width=True, key="btn_save_tms_table"):
+                    clean_ed = edited_tms_df.dropna(subset=["측정일자"]).copy()
+                    for c_req in TMS_STD_COLS:
+                        if c_req not in clean_ed.columns:
+                            clean_ed[c_req] = np.nan
+                    clean_ed = clean_ed[TMS_STD_COLS]
+                    clean_ed["측정일자"] = clean_ed["측정일자"].astype(str).str.slice(0, 10)
+                    clean_ed["측정시각"] = clean_ed["측정시각"].fillna("12:00:00").astype(str)
+                    clean_ed.sort_values(by=["측정일자", "측정시각"], ascending=[False, False]).to_csv(TMS_ACCUM_DB, index=False, encoding="utf-8-sig")
+                    trigger_auto_backup("TMS 마스터DB 일괄 수정")
+                    st.success("✅ 표에서 수정/삭제/추가한 TMS 데이터가 영구 저장되었습니다!")
+                    st.rerun()
             with col_td1:
-                csv_data = df_all_tms.to_csv(index=False, encoding='utf-8-sig')
-                st.download_button("📥 TMS 적재 데이터 전체 CSV 다운로드", csv_data, file_name="danwol_tms_export.csv", mime="text/csv", type="primary", use_container_width=True)
+                csv_data = edited_tms_df.to_csv(index=False, encoding='utf-8-sig')
+                st.download_button("📥 TMS 적재 데이터 전체 CSV 다운로드", csv_data, file_name="danwol_tms_export.csv", mime="text/csv", use_container_width=True)
             with col_td2:
                 if st.button("🗑️ TMS 저장 데이터 전체 초기화", use_container_width=True):
                     if os.path.exists(TMS_ACCUM_DB):
@@ -5647,7 +5709,7 @@ elif menu == "📡 3. TMS 수질 2·4·6·8시간 후 AI 예측 & 신호등 실�
                     st.success("✅ TMS 데이터베이스가 깨끗하게 초기화되었습니다.")
                     st.rerun()
         else: 
-            st.info("💡 현재 보관된 TMS 데이터가 없습니다. [입력] 탭에서 직접 저장하거나 업로드한 데이터만 이곳에 보관됩니다.")
+            st.info("💡 현재 보관된 TMS 데이터가 없습니다. [입력] 또는 [관제] 탭에서 직접 저장하거나 업로드한 데이터만 이곳에 보관됩니다.")
 
 # -------------------------------------------------------------
 # 4. 단월(DANWOL) KNR+IPR 본장 & 소규모 6개소 통합 SCADA 엔지니어링 관제 센터 (독자 설계)
