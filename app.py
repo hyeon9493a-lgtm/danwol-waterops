@@ -550,6 +550,63 @@ def _load_patrol_db():
     df_seed.to_csv(PATROL_DB, index=False, encoding="utf-8-sig")
     return df_seed
 
+def auto_sync_process_db_for_facility(fac_name: str, df_records: pd.DataFrame):
+    """1번 메뉴에서 운영일지·실험실 데이터가 업로드/저장되면 4번 AI 공정제어 마스터 DB도 해당 시설·일자 기준으로 자동 연산·업데이트"""
+    if df_records is None or df_records.empty:
+        return
+    if fac_name not in PLANT_DESIGN_SPECS:
+        return
+    target_spec = PLANT_DESIGN_SPECS[fac_name]
+    recs = []
+    for idx, (_, r) in enumerate(df_records.iterrows()):
+        d_str = str(r.get("날짜", ""))[:10]
+        if len(d_str) != 10:
+            continue
+        f_in = pd.to_numeric(r.get("유입량", np.nan), errors="coerce")
+        f_out = pd.to_numeric(r.get("방류량", np.nan), errors="coerce")
+        flow_use = f_in if pd.notna(f_in) and float(f_in) > 0 else (f_out if pd.notna(f_out) and float(f_out) > 0 else target_spec["cap"])
+        in_bod = pd.to_numeric(r.get("유입BOD", np.nan), errors="coerce")
+        in_tn = pd.to_numeric(r.get("유입TN", np.nan), errors="coerce")
+        in_tp = pd.to_numeric(r.get("유입TP", np.nan), errors="coerce")
+        res = calculate_ai_process_parameters(
+            float(flow_use),
+            float(in_bod) if pd.notna(in_bod) and float(in_bod) > 0 else 135.0,
+            float(in_tn) if pd.notna(in_tn) and float(in_tn) > 0 else 26.0,
+            float(in_tp) if pd.notna(in_tp) and float(in_tp) > 0 else 2.8,
+            facility_name=fac_name,
+            date_seed=idx,
+        )
+        recs.append({
+            "날짜": d_str,
+            "CN비": res["CN비"],
+            "권장송풍량_m3min": res["권장송풍량_m3min"],
+            "송풍기가동대수": res["송풍기가동대수"],
+            "권장염화제이철_L": res["권장염화제이철_L"],
+            "종침전PAC주입량_L": res["종침전PAC주입량_L"],
+        })
+    if recs:
+        append_to_process_db(pd.DataFrame(recs), facility_name=fac_name)
+
+
+def auto_save_khas_main_2types_for_years(years_list):
+    """업로드된 연도(2026 외 모든 연도 포함)별 단월 본장 국가하수도 공인 엑셀 2종을 보관함에 자동 영구 저장"""
+    saved_tags = []
+    for y_val in sorted(set(int(y) for y in years_list if pd.notna(y))):
+        s_y, e_y = f"{y_val:04d}-01-01", f"{y_val:04d}-12-31"
+        df_y = get_master_data(MAIN_PLANT, s_y, e_y)
+        if df_y.empty:
+            continue
+        m_b = fill_exact_main_template(df_y, start_date=s_y, end_date=e_y, year=y_val, use_col20_for_out=False)
+        r_b = fill_exact_reuse_template(df_y, start_date=s_y, end_date=e_y, year=y_val)
+        tag_y = f"{y_val:04d}년_전체"
+        with open(os.path.join(KHAS_RECORD_DIR, sanitize_filename(f"유량및수질관리_{tag_y}.xlsx")), "wb") as f1:
+            f1.write(m_b)
+        with open(os.path.join(KHAS_RECORD_DIR, sanitize_filename(f"재이용수 업로드양식(최종)_{tag_y}.xlsx")), "wb") as f2:
+            f2.write(r_b)
+        saved_tags.append(f"{y_val}년")
+    return saved_tags
+
+
 def upsert_and_persist_lab_data(fac_name: str, df_records: pd.DataFrame):
     """1번 운영일지·실험실 엑셀 업로드 시 데이터를 마스터 DB 및 11번 순회점검 DB에 즉시 적체하고 영구 보존"""
     if df_records is None or df_records.empty:
@@ -592,7 +649,8 @@ def upsert_and_persist_lab_data(fac_name: str, df_records: pd.DataFrame):
             subset=["점검일", "시설명"], keep="last"
         )
         comb_p.to_csv(PATROL_DB, index=False, encoding="utf-8-sig")
-    trigger_auto_backup(f"1번 엑셀 업로드 ➜ 11번 자동 적체 ({fac_name})")
+    auto_sync_process_db_for_facility(fac_name, df_records)
+    trigger_auto_backup(f"1번 엑셀 업로드 ➜ 4번·11번 자동 적체 ({fac_name})")
 
 
 
@@ -4161,9 +4219,23 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
     with tab_work:
         st.caption("🔒 업로드하신 8개 국가하수도정보시스템(KHAS) 공식 엑셀 파일(단월 본장 `유량및수질관리.xlsx`, `재이용수 업로드양식(최종).xlsx` 및 소규모 6개소 업로드양식)의 셀 병합·줄바꿈·폰트·데이터 규칙을 단 1셀의 오차도 없이 100% 동일하게 생성합니다.")
 
+        avail_years_set = {2026, 2025, 2024}
+        if os.path.exists(MASTER_ACCUM_DB):
+            try:
+                _df_yrs = pd.read_csv(MASTER_ACCUM_DB, usecols=["날짜"])
+                _parsed_yrs = pd.to_numeric(_df_yrs["날짜"].astype(str).str.slice(0, 4), errors="coerce").dropna().astype(int)
+                for _yv in _parsed_yrs.unique():
+                    if 2015 <= int(_yv) <= 2035:
+                        avail_years_set.add(int(_yv))
+            except Exception:
+                pass
+        avail_years_list = sorted(avail_years_set, reverse=True)
+        if "khas_yr_sel" in st.session_state and st.session_state["khas_yr_sel"] not in avail_years_list:
+            st.session_state["khas_yr_sel"] = avail_years_list[0]
+
         c_kh1, c_kh2, c_kh3 = st.columns([1.0, 1.3, 1.5])
         with c_kh1:
-            khas_yr = st.selectbox("📅 1. 대상 연도 선택", [2026, 2025, 2024], index=0, key="khas_yr_sel")
+            khas_yr = st.selectbox("📅 1. 대상 연도 선택", avail_years_list, index=0, key="khas_yr_sel")
         with c_kh2:
             khas_period_type = st.selectbox(
                 "🗂️ 2. 기간 단위 선택 (월/분기/반기/1년)",
@@ -4206,7 +4278,18 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
                     save_main_daily_work_logs(df_work_up)
                 if not df_dw_up.empty:
                     upsert_and_persist_lab_data(MAIN_PLANT, df_dw_up)
-                    st.success(f"✅ 업로드하신 파일에서 단월 본장 수질·유량 **{len(df_dw_up)}일치** 및 작업내용 **{len(df_work_up)}일치**가 마스터 DB에 자동 저장되었습니다!")
+                    up_years = sorted(pd.to_numeric(df_dw_up["날짜"].astype(str).str.slice(0, 4), errors="coerce").dropna().astype(int).unique())
+                    saved_y_tags = auto_save_khas_main_2types_for_years(up_years)
+                    latest_dt_up = pd.to_datetime(df_dw_up["날짜"].max(), errors="coerce")
+                    if pd.notna(latest_dt_up):
+                        st.session_state["dw_scada_date"] = latest_dt_up.date()
+                        st.session_state["dw_scada_month"] = int(latest_dt_up.month)
+                        st.session_state["dw_scada_fac"] = MAIN_PLANT
+                    st.session_state["rep_tasks_need_refresh"] = True
+                    st.success(
+                        f"✅ 업로드하신 파일({', '.join(saved_y_tags)})의 단월 본장 수질·유량 **{len(df_dw_up)}일치** 및 작업내용 **{len(df_work_up)}일치**가 "
+                        f"마스터 DB와 **공인 엑셀 2종 보관함({', '.join(saved_y_tags)})**에 영구 저장되었으며, **4번 AI 공정진단·운전조건 DB**에도 자동 업데이트되었습니다!"
+                    )
 
             df_dw_active = get_master_data(MAIN_PLANT, kh_s_d, kh_e_d)
             m_bytes_36 = fill_exact_main_template(df_dw_active, start_date=kh_s_d, end_date=kh_e_d, year=khas_yr, use_col20_for_out=False)
@@ -4242,7 +4325,8 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
                 if not df_sm_w_up.empty:
                     save_small_daily_work_logs(df_sm_w_up)
                     st.session_state["rep_tasks_need_refresh"] = True
-                    st.success(f"✅ 소규모 6개소 수질·유량 및 기타운영관리현황({len(df_sm_w_up)}건)이 마스터 DB에 자동 저장되었습니다! (2번 월간보고서에 자동 반영됨)")
+                if any(not d.empty for d in parsed_s.values()):
+                    st.success(f"✅ 소규모 6개소 수질·유량 및 기타운영관리현황({len(df_sm_w_up)}건)이 마스터 DB와 **4번 AI 공정진단·운전조건 DB**에 자동 업데이트되었습니다!")
 
             s_dict = {fac: get_master_data(fac, kh_s_d, kh_e_d) for fac in SMALL_PLANTS}
             exact_fnames = {
@@ -4300,7 +4384,9 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
                     df_m_p = universal_main_plant_parser(wq_up_main)
                     if not df_m_p.empty:
                         upsert_and_persist_lab_data(MAIN_PLANT, df_m_p)
-                        st.success(f"✅ 단월 본장 {len(df_m_p)}건 수질월보 DB 반영 완료!")
+                        up_yrs_wq = sorted(pd.to_numeric(df_m_p["날짜"].astype(str).str.slice(0, 4), errors="coerce").dropna().astype(int).unique())
+                        saved_y_wq = auto_save_khas_main_2types_for_years(up_yrs_wq)
+                        st.success(f"✅ 단월 본장 {len(df_m_p)}건 수질월보 · 공인엑셀 2종 보관함({', '.join(saved_y_wq)}) · 4번 공정 DB 자동 반영 완료!")
             with up_c2:
                 wq_up_small = st.file_uploader("🏡 2. 소규모 6개소 수질월보/일지 업로드", type=["xlsx", "xls"], accept_multiple_files=True, key="wq_up_small_f")
                 if wq_up_small:
@@ -5717,9 +5803,18 @@ elif menu == "📡 3. TMS 수질 2·4·6·8시간 후 AI 예측 & 신호등 실�
 elif menu == "⚙️ 4. AI 최적 운전조건 제안 & KNR+IPR 공정 정밀진단":
     st.sidebar.markdown("---")
     st.sidebar.markdown("### 🛰️ 단월 SCADA 제어 파라미터")
+    if "dw_scada_date" not in st.session_state:
+        _df_m_init = get_master_data(MAIN_PLANT)
+        if not _df_m_init.empty:
+            _last_d = pd.to_datetime(_df_m_init["날짜"].max(), errors="coerce")
+            st.session_state["dw_scada_date"] = _last_d.date() if pd.notna(_last_d) else datetime.date(2026, 10, 30)
+        else:
+            st.session_state["dw_scada_date"] = datetime.date(2026, 10, 30)
     dw_sel_fac = st.sidebar.selectbox("🏛️ 집중 진단 시설 선택", [MAIN_PLANT] + SMALL_PLANTS, index=0, key="dw_scada_fac")
-    dw_ref_date = st.sidebar.date_input("📆 관제 기준일자", datetime.date(2026, 10, 30), key="dw_scada_date")
-    dw_sel_month = st.sidebar.selectbox("📊 실측 연동 월 선택", list(range(1, 13)), index=int(dw_ref_date.month) - 1, key="dw_scada_month")
+    dw_ref_date = st.sidebar.date_input("📆 관제 기준일자", key="dw_scada_date")
+    if "dw_scada_month" not in st.session_state:
+        st.session_state["dw_scada_month"] = int(dw_ref_date.month)
+    dw_sel_month = st.sidebar.selectbox("📊 실측 연동 월 선택", list(range(1, 13)), key="dw_scada_month")
 
     st.sidebar.markdown("##### 🧬 KNR 생물반응조 & 총인(IPR) 설정")
     dw_mlss_a = st.sidebar.slider("반응조 #A지 MLSS (mg/L)", 2200, 5200, 3620, step=50, key="dw_mlss_a")
