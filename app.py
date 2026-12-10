@@ -6358,24 +6358,46 @@ elif menu == "🤖 5. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프
 
     def _is_already_sop(text_val):
         s = str(text_val or "").strip()
-        return ("**[핵심 요약]**" in s) and ("**[현장 조치 절차]**" in s)
+        return ("**[핵심 요약]**" in s) or ("**[현장 조치 절차]**" in s) or ("### " in s) or ("1. " in s and "\n" in s)
+
+    def _clean_doc_metadata_lines(raw_text):
+        """문서 상단 메타태그([문서ID], [분야], [참조이미지], --- 구분선 등)를 제거하고 본문만 정제"""
+        lines_out = []
+        for raw_l in str(raw_text or "").splitlines():
+            s = raw_l.strip()
+            if not s or s in {"---", "***", "___"}:
+                continue
+            if re.match(r"^\[(문서ID|분야|대상설비|상황유형|핵심키워드|참조이미지|작성일|버전)\]\s*:", s):
+                continue
+            lines_out.append(raw_l.rstrip())
+        return "\n".join(lines_out).strip()
 
     def _refine_to_sop_text(raw_text, category="현장노하우", ev_date="", title_hint=""):
-        """원본 메모·문서 텍스트를 복붙 수준이 아닌 구조화된 현장 조치 SOP로 다듬는 함수"""
+        """원본 메모·문서 텍스트를 mg/L 단위 절단이나 어색한 꼬리표 없이 자연스러운 현장 조치 SOP로 정제"""
         cleaned = re.sub(r"\[발생일:\s*[^\]]+\]", " ", str(raw_text or ""))
+        cleaned = _clean_doc_metadata_lines(cleaned)
         cleaned = re.sub(r"\r\n?", "\n", cleaned)
         cleaned = re.sub(r"[ \t]+", " ", cleaned).strip()
         if not cleaned:
             return ""
 
+        # 이미 마크다운 소제목이나 번호 목록이 잘 갖춰진 문서는 원문 구조를 훼손하지 않고 그대로 반환
+        if re.search(r"(^|\n)(#{1,3}\s+|1\.\s+|📌|•\s+|\-\s+)", cleaned) and len(cleaned.splitlines()) >= 2:
+            return cleaned
+
+        # mg/L, 1.0, kPa 등 소수점/단위 슬래시를 보호한 뒤 문장 분리
+        protected = re.sub(r"(\d)\.(\d)", r"\1__DOT__\2", cleaned)
+        protected = re.sub(r"(mg|㎎|ug|㎍|g|kg|m3|㎥|kWh|L|mL|㎖|min|hr|h|day|일|주|월)/([a-zA-Z가-힣0-9]+)", r"\1__SLASH__\2", protected, flags=re.IGNORECASE)
+
         raw_pieces = []
-        for line in cleaned.splitlines():
+        for line in protected.splitlines():
             line_s = line.strip()
             if not line_s:
                 continue
-            parts = re.split(r"(?<=[.!?다요음함임.])\s+|\s*/\s*|\s*;\s*", line_s)
+            parts = re.split(r"(?<=[.!?다요음함임])\s+|\s+;\s+", line_s)
             for p in parts:
-                p_clean = re.sub(r"^[\-•*▪▶0-9.)]+\s*", "", p).strip()
+                p_restored = p.replace("__DOT__", ".").replace("__SLASH__", "/")
+                p_clean = re.sub(r"^[\-•*▪▶0-9.)]+\s*", "", p_restored).strip()
                 if len(p_clean) >= 2:
                     raw_pieces.append(p_clean)
 
@@ -6391,49 +6413,22 @@ elif menu == "🤖 5. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프
                 unique_steps.append(piece)
 
         summary_line = unique_steps[0]
-        if len(summary_line) > 95:
-            summary_line = summary_line[:92].rstrip() + "..."
+        if len(summary_line) > 110:
+            summary_line = summary_line[:107].rstrip() + "..."
 
         step_lines = []
-        for idx_s, stp in enumerate(unique_steps[:6], start=1):
-            stp_fmt = stp
-            if not re.search(r"(함|됨|임|다|요|음|시|확인|점검|조치|교체|세척|유지|조정|측정|기록|관리)$", stp_fmt):
-                stp_fmt = f"{stp_fmt} 확인 및 조치"
-            step_lines.append(f"{idx_s}. {stp_fmt}")
-
-        def _safe_str(val):
-            if val is None:
-                return ""
-            try:
-                if pd.isna(val):
-                    return ""
-            except Exception:
-                pass
-            return str(val).strip()
-
-        t_h = _safe_str(title_hint)
-        cat_s = _safe_str(category)
-        ev_s = _safe_str(ev_date)
-
-        meta_bits = []
-        if t_h:
-            meta_bits.append(f"대상: {t_h}")
-        if cat_s:
-            meta_bits.append(f"분류: {cat_s}")
-        if ev_s:
-            meta_bits.append(f"기록일: {ev_s}")
-        meta_header = " | ".join(meta_bits)
+        for idx_s, stp in enumerate(unique_steps[:8], start=1):
+            step_lines.append(f"{idx_s}. {stp}")
 
         sop_out = (
-            f"**[핵심 요약]** {summary_line}\n"
-            + (f"*{meta_header}*\n\n" if meta_header else "\n")
+            f"**[핵심 요약]** {summary_line}\n\n"
             + "**[현장 조치 절차]**\n"
             + "\n".join(step_lines)
         )
         return sop_out.strip()
 
     def _extract_text_from_misc_doc(uploaded_file):
-        """TXT, MD, CSV, XLSX, DOCX, PDF, HWPX 문서에서 본문 텍스트를 오프라인으로 추출"""
+        """TXT, MD, CSV, XLSX, DOCX, PDF, HWPX 문서에서 메타 잡음을 제거하고 주제/섹션 단위로 본문을 추출"""
         fname = getattr(uploaded_file, "name", "document")
         ext = os.path.splitext(fname)[1].lower()
         raw_bytes = uploaded_file.getvalue() if hasattr(uploaded_file, "getvalue") else uploaded_file.read()
@@ -6444,9 +6439,19 @@ elif menu == "🤖 5. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프
         try:
             if ext in {".txt", ".md"}:
                 txt = raw_bytes.decode("utf-8", errors="ignore")
-                for c in re.split(r"\n\s*\n", txt):
-                    if len(c.strip()) >= 5:
-                        chunks.append(c.strip())
+                # --- 메타 헤더 블록 제거 후 ## / ### 섹션 단위로 묶어 자연스러운 완결 문단 생성
+                txt_body = re.sub(r"^---\s*\n.*?\n---\s*\n", "", txt, flags=re.DOTALL)
+                sec_parts = re.split(r"(?=^#{2,3}\s+)", txt_body, flags=re.MULTILINE)
+                if len(sec_parts) > 1:
+                    for sp in sec_parts:
+                        sp_c = _clean_doc_metadata_lines(sp)
+                        if len(sp_c) >= 12:
+                            chunks.append(sp_c)
+                else:
+                    for c in re.split(r"\n\s*\n", txt_body):
+                        c_c = _clean_doc_metadata_lines(c)
+                        if len(c_c) >= 10:
+                            chunks.append(c_c)
             elif ext == ".csv":
                 df_c = pd.read_csv(io.BytesIO(raw_bytes))
                 for _, r in df_c.iterrows():
@@ -6492,9 +6497,10 @@ elif menu == "🤖 5. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프
                                 h_lines.append(tm_clean)
                     if h_lines:
                         joined_h = " ".join(h_lines)
-                        for seg in re.split(r"(?=[□○●▪▶]\s*)", joined_h):
-                            if len(seg.strip()) >= 8:
-                                chunks.append(seg.strip())
+                        for seg in re.split(r"(?=[□○●▪▶]\s*|\b[1-9]\.\s+)", joined_h):
+                            seg_c = seg.strip()
+                            if len(seg_c) >= 10:
+                                chunks.append(seg_c)
         except Exception:
             return []
         return chunks[:120]
@@ -6657,7 +6663,17 @@ elif menu == "🤖 5. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프
 
         # 대표 질문예시 부분일치 보너스
         if q_str and (q_norm in q_str or q_str in q_norm):
-            score += 10
+            score += 12
+
+        # 대응법/조치/원인/경보 질문 시 단순 계통도·일반문서보다 조치·SOP·현장노하우 항목을 우선 순위로 가중
+        is_action_q = any(w in q_norm for w in ["대응", "조치", "방법", "원인", "해결", "경보", "상승", "높", "낮", "고장", "이상", "어떻게"])
+        if is_action_q:
+            if any(w in ans_str or w in q_str for w in ["조치", "대응", "투입", "점검", "확인", "유지", "증상", "원인"]):
+                score += 6
+            if "계통도" in q_str and "계통도" not in q_norm:
+                score -= 6
+            if re.match(r"^\[문서id\]|^---", ans_str):
+                score -= 8
 
         for tok in q_tokens:
             if tok in kw_str:
@@ -6700,7 +6716,8 @@ elif menu == "🤖 5. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프
         if not target_facs and any(k in q_l for k in ["수질", "유량", "bod", "toc", "ss", "t-n", "t-p", "tn", "tp", "방류", "유입", "mlss", "수온", "재이용"]):
             target_facs = [MAIN_PLANT]
 
-        if target_facs and any(k in q_l for k in ["수질", "유량", "bod", "toc", "ss", "t-n", "t-p", "tn", "tp", "방류", "유입", "mlss", "수온", "재이용", "현황", "최근"]):
+        is_data_query = any(k in q_l for k in ["수치", "데이터", "현황", "최근", "평균", "얼마", "몇", "실측", "유량", "재이용", "수온", "mlss"])
+        if target_facs and is_data_query:
             ym_m = re.search(r"(20[1-3]\d)[-/.년\s]+(\d{1,2})", q_l)
             m_only = re.search(r"(\d{1,2})\s*월", q_l)
             for tf in target_facs[:3]:
@@ -6728,10 +6745,15 @@ elif menu == "🤖 5. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프
                 ]:
                     if col_k in sub_recent.columns:
                         s_num = pd.to_numeric(sub_recent[col_k], errors="coerce").dropna()
-                        if not s_num.empty:
-                            stats_txt.append(f"{lbl_k}: 평균 **{s_num.mean():.{dec}f}** (최근 {s_num.iloc[-1]:.{dec}f})")
+                        # 음수(-208439 등) 및 비정상 이상치 자동 제외
+                        s_valid = s_num[(s_num >= 0) & (s_num < 100000)]
+                        if not s_valid.empty:
+                            s_pos = s_valid[s_valid > 0]
+                            last_v = s_pos.iloc[-1] if not s_pos.empty else s_valid.iloc[-1]
+                            mean_v = s_pos.mean() if (col_k in ["유입량", "방류량", "재이용수"] and not s_pos.empty) else s_valid.mean()
+                            stats_txt.append(f"{lbl_k}: 평균 **{mean_v:.{dec}f}** (최근 {last_v:.{dec}f})")
                 if stats_txt:
-                    blocks.append(f"📊 **[운영일지·수질 마스터 DB 실측 요약 · {tf}]** (`{d_from}` ~ `{d_to}`, {len(sub_recent)}건)\n• " + " | ".join(stats_txt))
+                    blocks.append(f"📊 **[운영일지·수질 마스터 DB 실측 요약 · {tf}]** (`{d_from}` ~ `{d_to}`)\n• " + " | ".join(stats_txt))
 
         # 2) 설비 고장이력 마스터 DB 검색
         if os.path.exists("danwol_equip_failure_master.csv") and any(k in q_l for k in ["고장", "수리", "정비", "이력", "교체", "압축기", "펌프", "송풍기", "탈수기", "교반기", "유량계", "차압"]):
@@ -6873,13 +6895,18 @@ elif menu == "🤖 5. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프
 
             def _get_clean_sop_body(row_obj):
                 raw_s = str(row_obj.get("학습답변_SOP", "")).strip()
-                return raw_s
+                cleaned_s = _clean_doc_metadata_lines(raw_s)
+                # 과거에 잘못 저장된 '1. 확인 및 조치' 빈 줄 및 mg / L 쪼개짐 자동 복원
+                cleaned_s = re.sub(r"(?m)^\d+\.\s*확인 및 조치\s*$", "", cleaned_s)
+                cleaned_s = re.sub(r"(\d+(?:\.\d+)?)\s*mg\s*\n\s*\d*\.?\s*L", r"\1 mg/L", cleaned_s)
+                cleaned_s = re.sub(r"\n{3,}", "\n\n", cleaned_s).strip()
+                return cleaned_s
 
             if hits or live_db_blocks:
                 ans_parts = []
                 if hits:
                     top_hit = hits[0]
-                    top_ago_str = f" (약 {top_hit['_years_ago']}년 전 · {top_hit['_ev_date']})" if top_hit.get("_years_ago") is not None and top_hit["_years_ago"] >= 1 else (f" ({top_hit['_ev_date']})" if top_hit.get("_ev_date") else "")
+                    top_ago_str = f" · 약 {top_hit['_years_ago']}년 전({top_hit['_ev_date']})" if top_hit.get("_years_ago") is not None and top_hit["_years_ago"] >= 2 else ""
                     clean_main_sop = _get_clean_sop_body(top_hit)
                     use_night_guide = ("야간·신입" in ans_style_mode) or any(w in str(prompt) for w in ["신입", "인사발령", "전입", "야간가이드", "당직가이드"])
                     if use_night_guide:
@@ -6888,27 +6915,19 @@ elif menu == "🤖 5. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프
                         display_body = clean_main_sop
 
                     ans_parts.append(
-                        f"🎓 **[학습 지식 답변 · {top_hit.get('카테고리', '현장노하우')}{top_ago_str}]**\n"
-                        f"📌 **관련 항목**: {top_hit.get('질문예시', '-')}\n\n"
-                        f"{display_body}\n\n"
-                        f"*(매칭 키워드: `{top_hit.get('핵심키워드', '-')}` | 지식ID `{top_hit.get('지식ID', '')}`)*"
+                        f"**{top_hit.get('질문예시', prompt)}**에 대한 현장 기준 안내입니다.{top_ago_str}\n\n"
+                        f"{display_body}"
                     )
 
                     old_cases = [h for h in hits[1:] if h.get("_years_ago") is not None and h["_years_ago"] >= 2]
                     if old_cases:
-                        rec_lines = ["\n\n---\n🔎 **과거 유사 사례 추천 대응방안**"]
+                        rec_lines = ["\n\n---\n🔎 **과거 유사 사례 참고**"]
                         for oc in old_cases[:2]:
                             y_diff = oc["_years_ago"]
                             d_lbl = oc["_ev_date"] or "연도 미상"
                             q_lbl = oc.get("질문예시", "")
-                            rec_lines.append(f"• **[{y_diff}년 전 · {d_lbl}] {q_lbl}**\n{_get_clean_sop_body(oc)}")
-                        ans_parts.append("\n".join(rec_lines))
-                    elif len(hits) > 1:
-                        extra_lines = ["\n\n---\n📌 **함께 참고할 관련 학습 답변**"]
-                        for eh in hits[1:3]:
-                            d_lbl = f" ({eh['_ev_date']})" if eh.get("_ev_date") else ""
-                            extra_lines.append(f"• **[{eh.get('카테고리', '학습')}{d_lbl}] {eh.get('질문예시', '')}**\n{_get_clean_sop_body(eh)}")
-                        ans_parts.append("\n".join(extra_lines))
+                            rec_lines.append(f"**[{y_diff}년 전 · {d_lbl}] {q_lbl}**\n{_get_clean_sop_body(oc)}")
+                        ans_parts.append("\n\n".join(rec_lines))
 
                 if live_db_blocks:
                     prefix_sep = "\n\n---\n" if ans_parts else ""
