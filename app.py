@@ -1359,6 +1359,172 @@ def universal_main_plant_parser(file_list):
         return pd.DataFrame(list(records_by_date.values())).sort_values(by='날짜').reset_index(drop=True)
     return pd.DataFrame()
 
+
+SMALL_WORK_LOG_DB = "danwol_small_work_logs_master.csv"
+
+def parse_small_daily_work_logs(file_list):
+    """소규모 6개소 운영일지('몰운리', '보룡리(진목)', '삼가리', '산음리', '단월마을', '당의')의 '6. 기타운영관리현황'을 시설·일자별로 추출"""
+    fac_aliases = {
+        "산음리": ["산음", "산음리"],
+        "몰운리": ["몰운", "몰운리"],
+        "보룡리(진목)": ["진목", "보룡리", "보룡리(진목)", "보룡"],
+        "삼가리": ["삼가리"],
+        "단월마을": ["단월마을"],
+        "당의": ["당의"]
+    }
+    def _map_sm_name(raw_s):
+        c = re.sub(r"\s+", "", str(raw_s or ""))
+        for k, als in fac_aliases.items():
+            for a in als:
+                if a.replace(" ", "") in c:
+                    return k
+        return None
+
+    rows_out = []
+    if not file_list:
+        return pd.DataFrame()
+    for f in file_list:
+        try:
+            fname = getattr(f, "name", str(f))
+            y_m = re.search(r"(20[1-3]\d)", fname)
+            anchor_y = int(y_m.group(1)) if y_m else 2026
+            wb = openpyxl.load_workbook(f, data_only=True)
+            for sname in wb.sheetnames:
+                std_fac = _map_sm_name(sname)
+                if not std_fac:
+                    continue
+                ws = wb[sname]
+                for r in range(1, ws.max_row + 1):
+                    v1 = str(ws.cell(r, 1).value or "")
+                    if "종합운영일지" in v1:
+                        dt_str = ""
+                        for dr in range(r, min(r + 6, ws.max_row + 1)):
+                            for dc in range(1, min(6, ws.max_column + 1)):
+                                cv = ws.cell(dr, dc).value
+                                if isinstance(cv, (datetime.datetime, datetime.date)):
+                                    yv = cv.year if (2015 <= cv.year <= 2035) else anchor_y
+                                    dt_str = datetime.date(yv, cv.month, cv.day).strftime("%Y-%m-%d")
+                                    break
+                                m_d = re.search(r"(20[1-3]\d)[-/.](\d{1,2})[-/.](\d{1,2})", str(cv or ""))
+                                if m_d:
+                                    dt_str = f"{int(m_d.group(1)):04d}-{int(m_d.group(2)):02d}-{int(m_d.group(3)):02d}"
+                                    break
+                            if dt_str:
+                                break
+                        if not dt_str:
+                            continue
+                        for rr in range(r + 18, min(r + 36, ws.max_row + 1)):
+                            if "6. 기타운영관리현황" in str(ws.cell(rr, 1).value or ""):
+                                memos = []
+                                for mr in range(rr + 1, min(rr + 10, ws.max_row + 1)):
+                                    mv = ws.cell(mr, 1).value
+                                    if mv is None or "종합운영일지" in str(mv):
+                                        break
+                                    txt_m = str(mv).strip()
+                                    if txt_m:
+                                        memos.append(txt_m)
+                                if memos:
+                                    rows_out.append({
+                                        "시설명": std_fac,
+                                        "날짜": dt_str,
+                                        "작업내용": "\n".join(memos)
+                                    })
+                                break
+            wb.close()
+        except Exception:
+            pass
+    if rows_out:
+        return pd.DataFrame(rows_out).drop_duplicates(subset=["시설명", "날짜"], keep="last").sort_values(by=["시설명", "날짜"]).reset_index(drop=True)
+    return pd.DataFrame()
+
+def save_small_daily_work_logs(df_logs):
+    if df_logs is None or df_logs.empty:
+        return
+    df_new = df_logs.copy()
+    df_new["날짜"] = df_new["날짜"].astype(str).str.slice(0, 10)
+    if os.path.exists(SMALL_WORK_LOG_DB):
+        try:
+            df_old = pd.read_csv(SMALL_WORK_LOG_DB)
+            df_comb = pd.concat([df_old, df_new], ignore_index=True).drop_duplicates(subset=["시설명", "날짜"], keep="last")
+        except Exception:
+            df_comb = df_new
+    else:
+        df_comb = df_new
+    df_comb.sort_values(by=["시설명", "날짜"]).to_csv(SMALL_WORK_LOG_DB, index=False, encoding="utf-8-sig")
+
+def build_small_monthly_tasks_df(year, month):
+    """고정 기본 추진실적을 유지하면서, 해당 월 소규모 운영일지 '6. 기타운영관리현황'에서 신규/추가 작업내용만 중복 없이 자동 병합"""
+    base_rows = [
+        {"연번": "10", "시설명": "산음리", "추진실적": "- 침전조 스컴제거 / - 주변 환경정비 / - 잉여슬러지 인발", "추진계획": "기계시설물 점검"},
+        {"연번": "11", "시설명": "몰운리", "추진실적": "- 스크린조 청소 및 점검 / - 잉여슬러지 인발 / - 유량조정조 오뚜기 청소 및 점검 / - 주변 환경정비 / - 여과기 점검", "추진계획": "기계시설물 점검"},
+        {"연번": "12", "시설명": "보룡리(진목)", "추진실적": "- SOD 설비 청소 / - 방류유량계 센서 청소", "추진계획": "기계시설물 점검"},
+        {"연번": "13", "시설명": "삼가리", "추진실적": "- 반응조 오뚜기 청소 및 점검 / - 유량조정조 오뚜기 청소 및 점검 / - 주변 환경정비", "추진계획": "기계시설물 점검"},
+        {"연번": "14", "시설명": "단월마을", "추진실적": "- 반응조 오뚜기 점검 후 공정 정상화 / - 잉여슬러지 인발 / - 반응조 및 유량조정조 수위계 청소 및 점검 / - 주변 환경정비", "추진계획": "기계시설물 점검"},
+        {"연번": "15", "시설명": "당의", "추진실적": "- 잉여슬러지 인발 / - 반응조 및 유량조정조 수위계 청소 및 점검 / - 디켄터 펌프 청소 및 점검 / - 주변 환경정비", "추진계획": "기계시설물 점검"},
+    ]
+    if not os.path.exists(SMALL_WORK_LOG_DB):
+        return pd.DataFrame(base_rows)
+    try:
+        df_l = pd.read_csv(SMALL_WORK_LOG_DB)
+        ym_prefix = f"{int(year):04d}-{int(month):02d}"
+        df_m = df_l[df_l["날짜"].astype(str).str.startswith(ym_prefix)].sort_values(by="날짜")
+        if df_m.empty:
+            return pd.DataFrame(base_rows)
+
+        def _norm_key(s):
+            s2 = re.sub(r"^[-•*\s]+", "", str(s or "")).strip()
+            s2 = re.sub(r"\(\d{1,2}\.\d{1,2}\.?\)$", "", s2).strip()
+            s2 = re.sub(r"\s+", "", s2)
+            for suf in ["작업", "실시", "완료"]:
+                if s2.endswith(suf) and len(s2) > len(suf) + 2:
+                    s2 = s2[:-len(suf)]
+            return s2.lower()
+
+        # 단순 상시 점검 문구는 고정 항목과 중복되므로 제외하고 추가/특이 정비 내역만 추출
+        generic_skip = {
+            "처리장환경정비", "주변환경정비", "여과설비점검", "여과기점검", "여과기공정점검",
+            "여과설비청소및점검", "스크린점검", "스크린청소", "스크린점검및청소", "스크린조청소",
+            "스크린조청소및점검", "잉여슬러지인발", "협잡물정리", "협잡물정리및스크린청소",
+            "반응조브로워점검", "송풍기점검", "sod설비청소", "방류유량계센서청소",
+            "가압부상조점검", "반응조오뚜기점검", "반응조오뚜기센서점검",
+            "반응조공정진행상태점검", "집수조펌프점검", "집수조오뚜기점검",
+            "창틀점검등시설물점검", "슬러지이송펌프점검", "침전조부상슬러지제거"
+        }
+
+        for row_b in base_rows:
+            fac_n = row_b["시설명"]
+            sub_df = df_m[df_m["시설명"] == fac_n]
+            if sub_df.empty:
+                continue
+            existing_parts = [p.strip() for p in row_b["추진실적"].split("/") if p.strip()]
+            seen_norms = {_norm_key(p) for p in existing_parts}
+            added_parts = []
+            plan_adds = []
+
+            for _, r_log in sub_df.iterrows():
+                d_s = str(r_log["날짜"])[5:10].replace("-", ".")
+                for raw_line in str(r_log.get("작업내용", "")).splitlines():
+                    clean_item = re.sub(r"^[-•*\s]+", "", raw_line).strip()
+                    if not clean_item:
+                        continue
+                    nk = _norm_key(clean_item)
+                    if not nk or nk in generic_skip or nk in seen_norms:
+                        continue
+                    seen_norms.add(nk)
+                    formatted_item = f"- {clean_item}({d_s})"
+                    added_parts.append(formatted_item)
+                    if "예정" in clean_item:
+                        plan_adds.append(f"{clean_item}({d_s})")
+
+            if added_parts:
+                row_b["추진실적"] = " / ".join(existing_parts + added_parts)
+            if plan_adds:
+                row_b["추진계획"] = row_b["추진계획"] + " / " + " / ".join(plan_adds)
+
+        return pd.DataFrame(base_rows)
+    except Exception:
+        return pd.DataFrame(base_rows)
+
 def universal_small_plant_parser(file_list):
     """소규모 24컬럼 공인양식, 1. 소규모(2026).xlsx, 1. 소규모 운영일지(2026).xlsx, 7. 소규모(2026년)_11월.xlsx 등 다양한 소규모 양식에서 유량·수질만 정밀 추출"""
     facility_aliases = {
@@ -3866,6 +4032,11 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
                 for fk, df_it in parsed_s.items():
                     if not df_it.empty:
                         upsert_and_persist_lab_data(fk, df_it)
+                df_sm_w_up = parse_small_daily_work_logs(files_s)
+                if not df_sm_w_up.empty:
+                    save_small_daily_work_logs(df_sm_w_up)
+                    st.session_state["rep_tasks_need_refresh"] = True
+                    st.success(f"✅ 소규모 6개소 수질·유량 및 기타운영관리현황({len(df_sm_w_up)}건)이 마스터 DB에 자동 저장되었습니다! (2번 월간보고서에 자동 반영됨)")
 
             s_dict = {fac: get_master_data(fac, kh_s_d, kh_e_d) for fac in SMALL_PLANTS}
             exact_fnames = {
@@ -3928,13 +4099,17 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
                 wq_up_small = st.file_uploader("🏡 2. 소규모 6개소 수질월보/일지 업로드", type=["xlsx", "xls"], accept_multiple_files=True, key="wq_up_small_f")
                 if wq_up_small:
                     s_dict_p = universal_small_plant_parser(wq_up_small)
+                    df_sm_w_wq = parse_small_daily_work_logs(wq_up_small)
+                    if not df_sm_w_wq.empty:
+                        save_small_daily_work_logs(df_sm_w_wq)
+                        st.session_state["rep_tasks_need_refresh"] = True
                     cnt_s = 0
                     for fk, df_s in s_dict_p.items():
                         if not df_s.empty:
                             upsert_and_persist_lab_data(fk, df_s)
                             cnt_s += 1
                     if cnt_s > 0:
-                        st.success(f"✅ 소규모 {cnt_s}개 시설 수질월보 DB 반영 완료!")
+                        st.success(f"✅ 소규모 {cnt_s}개 시설 수질월보 및 기타운영관리현황 DB 반영 완료!")
             with up_c3:
                 wq_up_priv = st.file_uploader("🛖 3. 개인하수 6개소 엑셀 업로드 (개인소규모+단월.xls 등)", type=["xlsx", "xls"], accept_multiple_files=True, key="wq_up_priv_f")
                 if wq_up_priv:
@@ -4400,8 +4575,11 @@ elif menu == "📊 2. 공공하수도시설 월간보고서 (HWPX) AI 자동편�
                 _df_w_auto = parse_main_daily_work_logs(log_excel_up)
                 if not _df_w_auto.empty:
                     save_main_daily_work_logs(_df_w_auto)
+                _df_sm_w_auto = parse_small_daily_work_logs(log_excel_up)
+                if not _df_sm_w_auto.empty:
+                    save_small_daily_work_logs(_df_sm_w_auto)
                 st.session_state["rep_tasks_need_refresh"] = True
-                st.success(f"✅ 운영일지 업로드 감지: 수질·유량({len(_df_m_auto)}일) 및 금일 작업내용({len(_df_w_auto)}일)이 자동 추출되어 추진실적·추진계획에 반영되었습니다!")
+                st.success(f"✅ 운영일지 업로드 감지: 본장 작업내용({len(_df_w_auto)}일) 및 소규모 기타운영관리현황({len(_df_sm_w_auto)}건)이 자동 반영되었습니다!")
 
         if st.button("🔄 ⚡ [1번 수질월보 · 운영일지 마스터 DB]에서 전 시설(본장·소규모·개인하수) 유량·수질(평균·최대·최소) 및 작업내용 자동 연동", type="primary", use_container_width=True):
             if log_excel_up:
@@ -4411,6 +4589,9 @@ elif menu == "📊 2. 공공하수도시설 월간보고서 (HWPX) AI 자동편�
                 df_parsed_w = parse_main_daily_work_logs(log_excel_up)
                 if not df_parsed_w.empty:
                     save_main_daily_work_logs(df_parsed_w)
+                df_parsed_sm_w = parse_small_daily_work_logs(log_excel_up)
+                if not df_parsed_sm_w.empty:
+                    save_small_daily_work_logs(df_parsed_sm_w)
                 s_parsed_dict = universal_small_plant_parser(log_excel_up)
                 for fk, df_s in s_parsed_dict.items():
                     if not df_s.empty:
@@ -4630,16 +4811,9 @@ elif menu == "📊 2. 공공하수도시설 월간보고서 (HWPX) AI 자동편�
             ])
             ed_small_wq = st.data_editor(df_small_wq_init, use_container_width=True, hide_index=True, height=420, key="ed_small_wq")
 
-            st.markdown("##### ○ 소규모하수처리시설 시설별 추진실적 및 추진계획 (10~15번)")
-            df_small_tasks_init = pd.DataFrame([
-                {"연번": "10", "시설명": "산음리", "추진실적": "- 침전조 스컴제거 / - 주변 환경정비 / - 잉여슬러지 인발", "추진계획": "기계시설물 점검"},
-                {"연번": "11", "시설명": "몰운리", "추진실적": "- 스크린조 청소 및 점검 / - 잉여슬러지 인발 / - 유량조정조 오뚜기 청소 및 점검 / - 주변 환경정비 / - 여과기 점검", "추진계획": "기계시설물 점검"},
-                {"연번": "12", "시설명": "보룡리(진목)", "추진실적": "- SOD 설비 청소 / - 방류유량계 센서 청소", "추진계획": "기계시설물 점검"},
-                {"연번": "13", "시설명": "삼가리", "추진실적": "- 반응조 오뚜기 청소 및 점검 / - 유량조정조 오뚜기 청소 및 점검 / - 주변 환경정비", "추진계획": "기계시설물 점검"},
-                {"연번": "14", "시설명": "단월마을", "추진실적": "- 반응조 오뚜기 점검 후 공정 정상화 / - 잉여슬러지 인발 / - 반응조 및 유량조정조 수위계 청소 및 점검 / - 주변 환경정비", "추진계획": "기계시설물 점검"},
-                {"연번": "15", "시설명": "당의", "추진실적": "- 잉여슬러지 인발 / - 반응조 및 유량조정조 수위계 청소 및 점검 / - 디켄터 펌프 청소 및 점검 / - 주변 환경정비", "추진계획": "기계시설물 점검"},
-            ])
-            ed_small_tasks = st.data_editor(df_small_tasks_init, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_small_tasks")
+            st.markdown("##### ○ 소규모하수처리시설 시설별 추진실적 및 추진계획 (10~15번 · 기본 고정내역 + 소규모 운영일지 추가내역 자동병합)")
+            df_small_tasks_init = build_small_monthly_tasks_df(sel_report_year, sel_report_month)
+            ed_small_tasks = st.data_editor(df_small_tasks_init, num_rows="dynamic", use_container_width=True, hide_index=True, key=f"ed_small_tasks_{sel_report_year}_{sel_report_month}")
 
         with sub_tab3:
             st.markdown(f"#### 🛖 개인하수처리시설 운영사항 보고({sel_report_month}월)")
