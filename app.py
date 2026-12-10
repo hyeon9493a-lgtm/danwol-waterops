@@ -3072,7 +3072,10 @@ def _set_tc_text_preserve_style(tc_xml, new_text):
     p_open_m = re.match(r'<hp:p\b[^>]*>', base_p)
     p_open = p_open_m.group(0) if p_open_m else '<hp:p id="2147483648" paraPrIDRef="22" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">'
     run_m = re.search(r'<hp:run\b[^>]*>', base_p)
-    run_open = run_m.group(0) if run_m else '<hp:run charPrIDRef="36">'
+    if run_m:
+        run_open = re.sub(r'/\s*>$', '>', run_m.group(0))
+    else:
+        run_open = '<hp:run charPrIDRef="36">'
 
     new_ps = []
     for ln in lines:
