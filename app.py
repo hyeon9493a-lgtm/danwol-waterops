@@ -1069,6 +1069,112 @@ def calculate_ai_process_parameters(flow_m3, bod_mg, tn_mg, tp_mg, facility_name
         "종침전PAC주입량_L": round(opt_pac, 1)
     }
 
+
+MAIN_WORK_LOG_DB = "danwol_main_work_logs_master.csv"
+
+def parse_main_daily_work_logs(file_list):
+    """단월 본처리장 운영일지('일지' 시트)의 '6. 금일 작업내용 및 특이사항'을 날짜별로 정밀 추출"""
+    logs_by_date = {}
+    if not file_list:
+        return pd.DataFrame()
+    for f in file_list:
+        try:
+            wb = openpyxl.load_workbook(f, data_only=True)
+            for sname in wb.sheetnames:
+                if '일지' not in sname:
+                    continue
+                ws = wb[sname]
+                for r in range(1, ws.max_row + 1):
+                    v1 = str(ws.cell(r, 1).value or '')
+                    if '종합운영일지' in v1:
+                        dt_raw = ws.cell(r + 4, 1).value
+                        dt_str = ""
+                        if isinstance(dt_raw, (datetime.datetime, datetime.date)):
+                            dt_str = dt_raw.strftime('%Y-%m-%d')
+                        else:
+                            m_d = re.search(r'(20[1-3]\d)[-/.](\d{1,2})[-/.](\d{1,2})', str(dt_raw or ''))
+                            if m_d:
+                                dt_str = f"{int(m_d.group(1)):04d}-{int(m_d.group(2)):02d}-{int(m_d.group(3)):02d}"
+                        if not dt_str:
+                            continue
+                        for rr in range(r + 35, min(r + 54, ws.max_row + 1)):
+                            if '6. 금일 작업내용' in str(ws.cell(rr, 1).value or ''):
+                                memo_txt = str(ws.cell(rr + 1, 1).value or '').strip()
+                                if memo_txt:
+                                    logs_by_date[dt_str] = memo_txt
+                                break
+            wb.close()
+        except Exception:
+            pass
+    if logs_by_date:
+        return pd.DataFrame([{"날짜": k, "작업내용": v} for k, v in sorted(logs_by_date.items())])
+    return pd.DataFrame()
+
+def save_main_daily_work_logs(df_logs):
+    if df_logs is None or df_logs.empty:
+        return
+    df_new = df_logs.copy()
+    df_new["날짜"] = df_new["날짜"].astype(str).str.slice(0, 10)
+    if os.path.exists(MAIN_WORK_LOG_DB):
+        try:
+            df_old = pd.read_csv(MAIN_WORK_LOG_DB)
+            df_comb = pd.concat([df_old, df_new], ignore_index=True).drop_duplicates(subset=["날짜"], keep="last")
+        except Exception:
+            df_comb = df_new
+    else:
+        df_comb = df_new
+    df_comb.sort_values(by="날짜").to_csv(MAIN_WORK_LOG_DB, index=False, encoding="utf-8-sig")
+
+def build_monthly_report_tasks_from_logs(year, month):
+    """저장된 해당 월 '금일 작업내용 및 특이사항'을 분석하여 전기설비 / 기계설비 / 기타 / 추진계획으로 자동 분류"""
+    if not os.path.exists(MAIN_WORK_LOG_DB):
+        return None
+    try:
+        df_l = pd.read_csv(MAIN_WORK_LOG_DB)
+        ym_prefix = f"{int(year):04d}-{int(month):02d}"
+        df_m = df_l[df_l["날짜"].astype(str).str.startswith(ym_prefix)].sort_values(by="날짜")
+        if df_m.empty:
+            return None
+
+        routine_skip = [
+            "반응조 sv30", "침전조 #a,b 계면", "탈수기 가동", "탈수작업", "탈수 작업"
+        ]
+        elec_items, mech_items, etc_items, plan_items = [], [], [], []
+        seen = set()
+
+        for _, row in df_m.iterrows():
+            d_s = str(row["날짜"])[5:10].replace("-", ".")
+            raw_txt = str(row.get("작업내용", ""))
+            for line in raw_txt.splitlines():
+                clean_l = line.strip().lstrip("'-•* ").strip()
+                if not clean_l:
+                    continue
+                low_l = re.sub(r"\s+", " ", clean_l.lower())
+                if any(sk in low_l for sk in routine_skip) and len(clean_l) <= 28:
+                    continue
+                if clean_l in seen:
+                    continue
+                seen.add(clean_l)
+                entry_str = f"  - {clean_l} ({d_s})"
+
+                if any(k in clean_l for k in ["예정", "진행예정", "연기됨"]):
+                    plan_items.append(entry_str)
+                elif any(k in clean_l for k in ["전기", "정전", "절연", "보온등", "열선", "발전기", "케이블", "사용전검사", "lop", "배터리"]):
+                    elec_items.append(entry_str)
+                elif any(k in clean_l for k in ["총인", "ipr", "에어", "컴프레샤", "에어드라이", "교반기", "위어", "umbr", "펌프", "메디아", "여과사", "탈수기", "배관", "유량계", "스크린", "송풍기", "식종", "제초"]):
+                    mech_items.append(entry_str)
+                else:
+                    etc_items.append(entry_str)
+
+        return {
+            "elec": "\n".join(elec_items) if elec_items else "  - 전기설비 정기점검 및 정상 가동 확인",
+            "mech": "\n".join(mech_items) if mech_items else "  - 기계설비 정기점검 및 정상 가동 확인",
+            "etc": "\n".join(etc_items) if etc_items else "  - 약품 입고, 슬러지 반출 및 TMS 정기점검 완료",
+            "plan": "\n".join(["  - 시설물 정기점검 및 수질 안정화 운영"] + plan_items)
+        }
+    except Exception:
+        return None
+
 def universal_main_plant_parser(file_list):
     """단월 본장 종합운영일지('수질' 시트), 수질월보('단월 N월' 시트), 51컬럼 공인양식, 20컬럼 재이용수 양식을 모두 자동 인식하여 파싱"""
     records_by_date = {}
@@ -3723,9 +3829,12 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
             files_main = st.file_uploader("단월 본장 운영일지·수질월보·공인양식 엑셀 추가 업로드 (미업로드 시 기본 적재된 예시 데이터 즉시 적용)", type=["xlsx", "xls"], accept_multiple_files=True, key="up_main_plant_all")
             if files_main:
                 df_dw_up = universal_main_plant_parser(files_main)
+                df_work_up = parse_main_daily_work_logs(files_main)
+                if not df_work_up.empty:
+                    save_main_daily_work_logs(df_work_up)
                 if not df_dw_up.empty:
                     upsert_and_persist_lab_data(MAIN_PLANT, df_dw_up)
-                    st.success(f"✅ 업로드하신 파일에서 단월 본장 데이터 총 **{len(df_dw_up)}일치**({df_dw_up['날짜'].min()} ~ {df_dw_up['날짜'].max()})가 즉시 반영되어 아래 엑셀 파일들이 최신 값으로 자동 갱신되었습니다!")
+                    st.success(f"✅ 업로드하신 파일에서 단월 본장 수질·유량 **{len(df_dw_up)}일치** 및 작업내용 **{len(df_work_up)}일치**가 마스터 DB에 자동 저장되었습니다!")
 
             df_dw_active = get_master_data(MAIN_PLANT, kh_s_d, kh_e_d)
             m_bytes_36 = fill_exact_main_template(df_dw_active, start_date=kh_s_d, end_date=kh_e_d, year=khas_yr, use_col20_for_out=False)
@@ -3741,7 +3850,8 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
                     f.write(m_bytes_36)
                 with open(os.path.join(KHAS_RECORD_DIR, sanitize_filename(f"재이용수 업로드양식(최종)_{kh_tag}.xlsx")), "wb") as f:
                     f.write(r_bytes)
-                st.success(f"✅ 단월 본장 국가하수도 공인 엑셀 2종(`{kh_tag}`)이 보관함에 안전하게 저장되었습니다!")
+                st.session_state["rep_tasks_need_refresh"] = True
+                st.success(f"✅ 단월 본장 국가하수도 공인 엑셀 2종(`{kh_tag}`) 및 작업내용 이력이 영구 저장되었습니다! (2번 월간보고서에 자동 연동됨)")
 
             with st.expander("🔍 단월 본장 국가하수도 공인 엑셀 2종 화면 미리보기 (오차 검증용)", expanded=True):
                 t_pv1, t_pv2 = st.tabs(["📄 유량및수질관리.xlsx", "♻️ 재이용수 업로드양식(최종).xlsx"])
@@ -3839,13 +3949,18 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
 
             st.markdown("---")
             st.markdown("###### ✍️ 개인하수 6개소 (석산리·음지·양지·복지회관·인이피·돌고개) 당월 측정 수질·유량 빠른 수동 등록")
-            _wq_yr_pre = st.session_state.get("wq_yr_sel", 2026)
-            _wq_mo_pre = st.session_state.get("wq_mo_sel", 11)
-            _pm_default_dt = datetime.date(int(_wq_yr_pre), int(_wq_mo_pre), 15)
+            _wq_yr_pre = int(st.session_state.get("wq_yr_sel", 2026))
+            _wq_mo_pre = int(st.session_state.get("wq_mo_sel", 11))
+            _cur_ym_pair = (_wq_yr_pre, _wq_mo_pre)
+            if st.session_state.get("_last_wq_ym_for_pm") != _cur_ym_pair:
+                st.session_state["_last_wq_ym_for_pm"] = _cur_ym_pair
+                st.session_state["pm_dt"] = datetime.date(_wq_yr_pre, _wq_mo_pre, 15)
+            if "pm_dt" not in st.session_state:
+                st.session_state["pm_dt"] = datetime.date(_wq_yr_pre, _wq_mo_pre, 15)
             with st.form("priv_wq_manual_form"):
                 pm1, pm2, pm3, pm4, pm5, pm6, pm7 = st.columns(7)
                 with pm1: p_sel_fac = st.selectbox("개인하수 시설", PRIVATE_PLANTS, key="pm_fac")
-                with pm2: p_sel_dt = st.date_input("측정일자", value=_pm_default_dt, key="pm_dt")
+                with pm2: p_sel_dt = st.date_input("측정일자", key="pm_dt")
                 with pm3: p_in_bod = st.number_input("유입 BOD (mg/L)", value=45.4, step=1.0, format="%.1f", key="pm_ibod")
                 with pm4: p_in_ss = st.number_input("유입 SS (mg/L)", value=41.7, step=1.0, format="%.1f", key="pm_iss")
                 with pm5: p_out_bod = st.number_input("방류 BOD (mg/L)", value=9.8, step=0.5, format="%.1f", key="pm_obod")
@@ -3865,6 +3980,9 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
                         "주간유량": wk_val
                     }])
                     upsert_and_persist_lab_data(p_sel_fac, df_new_p)
+                    st.session_state["_last_wq_ym_for_pm"] = (int(p_sel_dt.year), int(p_sel_dt.month))
+                    st.session_state["wq_yr_sel"] = int(p_sel_dt.year)
+                    st.session_state["wq_mo_sel"] = int(p_sel_dt.month)
                     st.success(f"✅ 개인하수 [{p_sel_fac}] ({p_sel_dt}) 측정 수질·유량이 수질월보 및 월간유량 집계표에 반영되었습니다!")
                     st.rerun()
 
@@ -4272,11 +4390,27 @@ elif menu == "📊 2. 공공하수도시설 월간보고서 (HWPX) AI 자동편�
         with col_sync2:
             hwpx_file_up = st.file_uploader("📂 원본 HWPX 템플릿 파일 업로드 (미업로드 시 내장된 10월 공식 양식 자동 적용)", type=["hwpx"], key="rep_hwpx_up")
 
-        if st.button("🔄 ⚡ [1번 수질월보 · 운영일지 마스터 DB]에서 전 시설(본장·소규모·개인하수) 유량·수질(평균·최대·최소) 자동 연동", type="primary", use_container_width=True):
+        if log_excel_up:
+            _up_sig = tuple((getattr(f, "name", ""), getattr(f, "size", 0)) for f in log_excel_up)
+            if st.session_state.get("_last_rep_up_sig") != _up_sig:
+                st.session_state["_last_rep_up_sig"] = _up_sig
+                _df_m_auto = universal_main_plant_parser(log_excel_up)
+                if not _df_m_auto.empty:
+                    append_to_master_db(MAIN_PLANT, _df_m_auto)
+                _df_w_auto = parse_main_daily_work_logs(log_excel_up)
+                if not _df_w_auto.empty:
+                    save_main_daily_work_logs(_df_w_auto)
+                st.session_state["rep_tasks_need_refresh"] = True
+                st.success(f"✅ 운영일지 업로드 감지: 수질·유량({len(_df_m_auto)}일) 및 금일 작업내용({len(_df_w_auto)}일)이 자동 추출되어 추진실적·추진계획에 반영되었습니다!")
+
+        if st.button("🔄 ⚡ [1번 수질월보 · 운영일지 마스터 DB]에서 전 시설(본장·소규모·개인하수) 유량·수질(평균·최대·최소) 및 작업내용 자동 연동", type="primary", use_container_width=True):
             if log_excel_up:
                 df_parsed_main = universal_main_plant_parser(log_excel_up)
                 if not df_parsed_main.empty:
                     append_to_master_db(MAIN_PLANT, df_parsed_main)
+                df_parsed_w = parse_main_daily_work_logs(log_excel_up)
+                if not df_parsed_w.empty:
+                    save_main_daily_work_logs(df_parsed_w)
                 s_parsed_dict = universal_small_plant_parser(log_excel_up)
                 for fk, df_s in s_parsed_dict.items():
                     if not df_s.empty:
@@ -4285,6 +4419,7 @@ elif menu == "📊 2. 공공하수도시설 월간보고서 (HWPX) AI 자동편�
                 for fk, df_p in p_parsed_dict.items():
                     if not df_p.empty:
                         upsert_and_persist_lab_data(fk, df_p)
+            st.session_state["rep_tasks_need_refresh"] = True
 
             ym_prefix = f"{sel_report_year}-{sel_report_month:02d}"
             df_m_cur = get_master_data(MAIN_PLANT, f"{ym_prefix}-01", f"{ym_prefix}-31")
@@ -4394,34 +4529,62 @@ elif menu == "📊 2. 공공하수도시설 월간보고서 (HWPX) AI 자동편�
                 ed_solar = st.data_editor(df_solar_init, use_container_width=True, hide_index=True, key="ed_solar_6m")
                 ed_solar["평균"] = ed_solar[m_cols_labels].apply(pd.to_numeric, errors='coerce').mean(axis=1).round(1)
 
-            st.markdown("##### □ 추진실적 & □ 추진계획 & □ 수범사례 (직접 수정 가능)")
+            st.markdown("##### □ 추진실적 & □ 추진계획 & □ 수범사례 (운영일지 작업내용 자동 반영 및 직접 수정 가능)")
+            _rep_ym_key = f"{sel_report_year}_{sel_report_month}"
+            _auto_tasks_dict = build_monthly_report_tasks_from_logs(sel_report_year, sel_report_month)
+            if _auto_tasks_dict is not None and (
+                st.session_state.get("_last_loaded_task_ym") != _rep_ym_key
+                or st.session_state.get("rep_tasks_need_refresh", False)
+            ):
+                st.session_state[f"ta_perf_elec_{_rep_ym_key}"] = _auto_tasks_dict["elec"]
+                st.session_state[f"ta_perf_mech_{_rep_ym_key}"] = _auto_tasks_dict["mech"]
+                st.session_state[f"ta_perf_etc_{_rep_ym_key}"] = _auto_tasks_dict["etc"]
+                st.session_state[f"ta_plan_txt_{_rep_ym_key}"] = _auto_tasks_dict["plan"]
+                st.session_state["_last_loaded_task_ym"] = _rep_ym_key
+                st.session_state["rep_tasks_need_refresh"] = False
+
+            _def_elec = "  - 전기안전 점검(㈜중앙전기기술단)\n  - 원심탈수기 및 케익호퍼 교체작업 완료 후 시운전 진행중 \n  - 단월처리시설 ALTS 배터리 교체"
+            _def_mech = "  - 총인처리시설 워시박스 및 에어렌서, 에어벤트 배관 정비, 에어리프트 통수 작업\n  - 총인처리시설 공기압축기 #A 헤드 교체  (10.02) 환경사업본부-18665(₩440,000)\n  - 반응조 PAC 투입배관 전수교체(10.07)\n  - 총인처리시설 메디아 교체완료 ㈜에코지텍 (10.11 ~ 10.19.)\n  - 삼성리 중계펌프장 #A 고정자권선 소손으로 인한 교체 작업"
+            _def_etc = "   - 고분자응집제 입고 300kg(10.19.)   \n   - PAC 입고 2,930kg(10.21.)(10.30.)\n   - 염화제이철 입고 1,040kg(10.26.)\n   - 찌꺼기 성분검사(한국환경종합연구원)"
+            _def_plan = "  - 시설물 점검\n  - 증설 (1,500ton) 시운전 진행중 ㈜바이오워터 (26.10. ~ 27.1.22)\n  - 기존 (1,700ton) 총인처리시설 메디아 교체 준공예정 (11.06.)\n  - 사용전검사 준비작업 및 정전작업 예정 (11.10.)\n  - 사용전 검사 예정 (11.19.)"
+
+            if f"ta_perf_elec_{_rep_ym_key}" not in st.session_state:
+                st.session_state[f"ta_perf_elec_{_rep_ym_key}"] = _auto_tasks_dict["elec"] if _auto_tasks_dict else _def_elec
+            if f"ta_perf_mech_{_rep_ym_key}" not in st.session_state:
+                st.session_state[f"ta_perf_mech_{_rep_ym_key}"] = _auto_tasks_dict["mech"] if _auto_tasks_dict else _def_mech
+            if f"ta_perf_etc_{_rep_ym_key}" not in st.session_state:
+                st.session_state[f"ta_perf_etc_{_rep_ym_key}"] = _auto_tasks_dict["etc"] if _auto_tasks_dict else _def_etc
+            if f"ta_plan_txt_{_rep_ym_key}" not in st.session_state:
+                st.session_state[f"ta_plan_txt_{_rep_ym_key}"] = _auto_tasks_dict["plan"] if _auto_tasks_dict else _def_plan
+
             p_c1, p_c2 = st.columns(2)
             with p_c1:
                 perf_elec = st.text_area(
                     "○ 전기설비 (추진실적)",
-                    value="  - 전기안전 점검(㈜중앙전기기술단)\n  - 원심탈수기 및 케익호퍼 교체작업 완료 후 시운전 진행중 \n  - 단월처리시설 ALTS 배터리 교체",
-                    height=105
+                    height=135,
+                    key=f"ta_perf_elec_{_rep_ym_key}"
                 )
                 perf_mech = st.text_area(
                     "○ 기계설비 (추진실적)",
-                    value="  - 총인처리시설 워시박스 및 에어렌서, 에어벤트 배관 정비, 에어리프트 통수 작업\n  - 총인처리시설 공기압축기 #A 헤드 교체  (10.02) 환경사업본부-18665(₩440,000)\n  - 반응조 PAC 투입배관 전수교체(10.07)\n  - 총인처리시설 메디아 교체완료 ㈜에코지텍 (10.11 ~ 10.19.)\n  - 삼성리 중계펌프장 #A 고정자권선 소손으로 인한 교체 작업",
-                    height=135
+                    height=175,
+                    key=f"ta_perf_mech_{_rep_ym_key}"
                 )
                 perf_etc = st.text_area(
                     "○ 기타 (추진실적)",
-                    value="   - 고분자응집제 입고 300kg(10.19.)   \n   - PAC 입고 2,930kg(10.21.)(10.30.)\n   - 염화제이철 입고 1,040kg(10.26.)\n   - 찌꺼기 성분검사(한국환경종합연구원)",
-                    height=105
+                    height=125,
+                    key=f"ta_perf_etc_{_rep_ym_key}"
                 )
             with p_c2:
                 plan_text = st.text_area(
                     "□ 추진계획 (직접 입력 및 수정)",
-                    value="  - 시설물 점검\n  - 증설 (1,500ton) 시운전 진행중 ㈜바이오워터 (26.10. ~ 27.1.22)\n  - 기존 (1,700ton) 총인처리시설 메디아 교체 준공예정 (11.06.)\n  - 사용전검사 준비작업 및 정전작업 예정 (11.10.)\n  - 사용전 검사 예정 (11.19.)",
-                    height=180
+                    height=220,
+                    key=f"ta_plan_txt_{_rep_ym_key}"
                 )
                 best_practice_text = st.text_area(
                     "□ 수범사례 (직접 입력 및 수정)",
                     value="",
-                    height=160
+                    height=205,
+                    key=f"ta_best_prac_{_rep_ym_key}"
                 )
 
         with sub_tab2:
