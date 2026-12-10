@@ -6580,11 +6580,54 @@ elif menu == "🤖 5. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프
         size_mb = round(len(raw_b) / (1024 * 1024), 2)
         return fname, m_type, size_mb
 
+    SYNONYM_GROUPS = [
+        {"tp", "t-p", "총인", "총인처리", "ipr", "인처리", "인농도"},
+        {"tn", "t-n", "총질소", "질소", "질산화", "탈질"},
+        {"bod", "생물화학적산소요구량", "유기물"},
+        {"toc", "총유기탄소"},
+        {"ss", "부유물질", "탁도", "스컴"},
+        {"pac", "폴리염화알루미늄", "응집제"},
+        {"염화제이철", "염화제2철", "철염", "염철"},
+        {"폴리머", "고분자응집제", "탈수기", "원심탈수기", "함수율", "케익"},
+        {"송풍기", "블로워", "브로워", "포기", "폭기", "do", "용존산소"},
+        {"메디아", "여재", "차압", "역세척", "워시박스", "에어렌서", "공기압축기"},
+        {"펌프", "중계펌프", "유입펌프", "인발펌프", "디켄터", "오뚜기", "레벨스위치", "수위계"},
+        {"진목", "보룡리", "보룡리(진목)"},
+        {"산음", "산음리"},
+        {"몰운", "몰운리"},
+        {"석산리", "섬이마을", "석산리(섬이)"},
+        {"단월본장", "단월 본장", "단월공공하수", "본장", "본처리장"},
+    ]
+
+    def _expand_korean_tokens(raw_text):
+        """조사·어미를 제거하고 동의어/약어를 확장해 검색 누락 방지"""
+        txt = str(raw_text or "").lower().strip()
+        base_toks = re.findall(r"[가-힣a-z0-9#-]+", txt)
+        stop_suffixes = (
+            "에서는", "에서의", "으로는", "으로는", "이라고", "입니다", "합니다", "하는법", "방법", "어떻게",
+            "은", "는", "이", "가", "을", "를", "에", "의", "로", "으로", "와", "과", "도", "만", "시", "때", "법"
+        )
+        expanded = set()
+        for tok in base_toks:
+            if len(tok) < 2 and tok not in {"#a", "#b"}:
+                continue
+            expanded.add(tok)
+            stem = tok
+            for suf in stop_suffixes:
+                if len(stem) > len(suf) + 1 and stem.endswith(suf):
+                    stem = stem[:-len(suf)]
+                    expanded.add(stem)
+                    break
+            for grp in SYNONYM_GROUPS:
+                if tok in grp or stem in grp:
+                    expanded.update(grp)
+        return sorted(expanded)
+
     def _score_row_against_query(query_text, row_dict):
         q_norm = str(query_text).lower().strip()
         if not q_norm:
             return 0
-        q_tokens = [t for t in re.findall(r"[가-힣a-zA-Z0-9#]+", q_norm) if len(t) >= 2]
+        q_tokens = _expand_korean_tokens(q_norm)
         kw_str = str(row_dict.get("핵심키워드", "")).lower()
         q_str = str(row_dict.get("질문예시", "")).lower()
         ans_str = str(row_dict.get("학습답변_SOP", "")).lower()
@@ -6592,34 +6635,151 @@ elif menu == "🤖 5. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프
         full_blob = f"{kw_str} {q_str} {ans_str} {cat_str}"
 
         score = 0
-        # 1) 시설·설비 키워드 일치 가중치 (오매칭/동명이인 설비 혼동 방지)
         q_sites = [s for s in SITE_KEYWORDS if s in q_norm]
         q_equips = [e for e in EQUIP_KEYWORDS if e in q_norm]
         for s_k in q_sites:
             if s_k in full_blob:
-                score += 8
+                score += 10
             else:
                 score -= 2
         for e_k in q_equips:
             if e_k in full_blob:
-                score += 7
+                score += 8
             else:
                 score -= 1
 
-        # 2) 등록 키워드 및 토큰 매칭
+        # 핵심키워드 쉼표 단위 매칭
         for kw in [k.strip() for k in kw_str.split(",") if k.strip()]:
             if kw in q_norm or q_norm in kw:
-                score += 6
+                score += 9
+            elif any(t in kw or kw in t for t in q_tokens if len(t) >= 2):
+                score += 5
+
+        # 대표 질문예시 부분일치 보너스
+        if q_str and (q_norm in q_str or q_str in q_norm):
+            score += 10
+
         for tok in q_tokens:
             if tok in kw_str:
-                score += 4
+                score += 5
             elif tok in q_str:
-                score += 3
+                score += 4
             elif tok in ans_str:
                 score += 2
             elif tok in cat_str:
                 score += 1
         return score
+
+    def _query_live_master_dbs_for_chat(query_text):
+        """학습 KB에 없거나 실시간 수질·유량·고장·약품·점검 데이터를 물어볼 때 마스터 DB에서 직접 검색"""
+        q_l = str(query_text or "").lower().strip()
+        if not q_l:
+            return []
+        blocks = []
+
+        # 1) 시설별 최신 수질·유량 마스터 DB 조회
+        target_facs = []
+        fac_map = {
+            MAIN_PLANT: ["단월본장", "단월 본장", "단월공공하수", "본장", "본처리장", "단월"],
+            "산음": ["산음", "산음리"],
+            "삼가리": ["삼가리"],
+            "진목": ["진목", "보룡리"],
+            "몰운": ["몰운", "몰운리"],
+            "단월마을": ["단월마을"],
+            "당의": ["당의"],
+            "석산리": ["석산리", "섬이마을"],
+            "음지": ["음지"],
+            "양지": ["양지"],
+            "복지회관": ["복지회관"],
+            "인이피": ["인이피"],
+            "돌고개": ["돌고개"],
+        }
+        for f_std, als in fac_map.items():
+            if any(a in q_l for a in als):
+                target_facs.append(f_std)
+        if not target_facs and any(k in q_l for k in ["수질", "유량", "bod", "toc", "ss", "t-n", "t-p", "tn", "tp", "방류", "유입", "mlss", "수온", "재이용"]):
+            target_facs = [MAIN_PLANT]
+
+        if target_facs and any(k in q_l for k in ["수질", "유량", "bod", "toc", "ss", "t-n", "t-p", "tn", "tp", "방류", "유입", "mlss", "수온", "재이용", "현황", "최근"]):
+            ym_m = re.search(r"(20[1-3]\d)[-/.년\s]+(\d{1,2})", q_l)
+            m_only = re.search(r"(\d{1,2})\s*월", q_l)
+            for tf in target_facs[:3]:
+                df_f = get_master_data(tf)
+                if df_f.empty:
+                    continue
+                sub_f = df_f.copy()
+                if ym_m:
+                    ym_p = f"{int(ym_m.group(1)):04d}-{int(ym_m.group(2)):02d}"
+                    tmp = sub_f[sub_f["날짜"].astype(str).str.startswith(ym_p)]
+                    if not tmp.empty:
+                        sub_f = tmp
+                elif m_only:
+                    mo_s = f"-{int(m_only.group(1)):02d}-"
+                    tmp = sub_f[sub_f["날짜"].astype(str).str.contains(mo_s, regex=False)]
+                    if not tmp.empty:
+                        sub_f = tmp
+                sub_recent = sub_f.tail(31)
+                d_from, d_to = str(sub_recent["날짜"].iloc[0])[:10], str(sub_recent["날짜"].iloc[-1])[:10]
+                stats_txt = []
+                for col_k, lbl_k, dec in [
+                    ("유입량", "유입량(㎥/일)", 1), ("방류량", "방류량(㎥/일)", 1), ("재이용수", "재이용수(㎥/일)", 1),
+                    ("방류BOD", "방류BOD", 1), ("방류TOC", "방류TOC", 1), ("방류SS", "방류SS", 1),
+                    ("방류TN", "방류T-N", 3), ("방류TP", "방류T-P", 3), ("수온", "수온(℃)", 1)
+                ]:
+                    if col_k in sub_recent.columns:
+                        s_num = pd.to_numeric(sub_recent[col_k], errors="coerce").dropna()
+                        if not s_num.empty:
+                            stats_txt.append(f"{lbl_k}: 평균 **{s_num.mean():.{dec}f}** (최근 {s_num.iloc[-1]:.{dec}f})")
+                if stats_txt:
+                    blocks.append(f"📊 **[운영일지·수질 마스터 DB 실측 요약 · {tf}]** (`{d_from}` ~ `{d_to}`, {len(sub_recent)}건)\n• " + " | ".join(stats_txt))
+
+        # 2) 설비 고장이력 마스터 DB 검색
+        if os.path.exists("danwol_equip_failure_master.csv") and any(k in q_l for k in ["고장", "수리", "정비", "이력", "교체", "압축기", "펌프", "송풍기", "탈수기", "교반기", "유량계", "차압"]):
+            try:
+                df_fail = pd.read_csv("danwol_equip_failure_master.csv")
+                q_toks = _expand_korean_tokens(q_l)
+                matched_f = []
+                for _, fr in df_fail.iterrows():
+                    blob_f = " ".join([str(v) for v in fr.values]).lower()
+                    sc_f = sum(2 for t in q_toks if t in blob_f)
+                    if sc_f >= 2 or "고장" in q_l:
+                        matched_f.append((sc_f, fr))
+                matched_f.sort(key=lambda x: x[0], reverse=True)
+                if matched_f:
+                    lines_f = ["🔧 **[설비 고장이력 마스터 DB 검색 결과]**"]
+                    for _, fr in matched_f[:3]:
+                        lines_f.append(
+                            f"• **[{fr.get('발생일','')}] {fr.get('시설명','')} · {fr.get('설비명','')}** ({fr.get('고장유형','')}, {fr.get('조치상태','')})\n"
+                            f"  - 조치내용: {fr.get('조치내용','-')} | 재발방지: {fr.get('재발방지대책','-')}"
+                        )
+                    blocks.append("\n".join(lines_f))
+            except Exception:
+                pass
+
+        # 3) 순회점검·전력검침 마스터 DB 검색
+        if os.path.exists(PATROL_DB) and any(k in q_l for k in ["순회", "점검", "전력", "검침", "개인하수", "소규모"] + [f.lower() for f in SMALL_PLANTS + PRIVATE_PLANTS]):
+            try:
+                df_pt = pd.read_csv(PATROL_DB)
+                q_toks = _expand_korean_tokens(q_l)
+                matched_p = []
+                for _, pr in df_pt.iterrows():
+                    blob_p = " ".join([str(v) for v in pr.values]).lower()
+                    sc_p = sum(2 for t in q_toks if t in blob_p)
+                    if sc_p >= 2:
+                        matched_p.append((sc_p, pr))
+                matched_p.sort(key=lambda x: x[0], reverse=True)
+                if matched_p:
+                    lines_p = ["🏡 **[소규모·개인하수 순회점검 및 전력검침 DB 검색 결과]**"]
+                    for _, pr in matched_p[:3]:
+                        lines_p.append(
+                            f"• **[{pr.get('점검일','')}] {pr.get('시설명','')} ({pr.get('공법_용량','')})** — 전력사용량: {pr.get('전력사용량_kWh','-')} kWh\n"
+                            f"  - 조치내용: {pr.get('조치내용','-')} | 특이사항: {pr.get('특이사항','-')}"
+                        )
+                    blocks.append("\n".join(lines_p))
+            except Exception:
+                pass
+
+        return blocks
 
     def analyze_and_recommend_from_kb(query_text, df_k):
         if df_k is None or df_k.empty:
@@ -6676,58 +6836,83 @@ elif menu == "🤖 5. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프
 
     with tab_chat_main:
         st.caption(f"💡 현재 영구 학습된 현장 지식: **{len(df_kb_cur)}건** | 보관된 고장 사진·점검 영상: **{len(df_media_cur)}건** (학습된 내용을 그대로 복붙하지 않고 **현장 조치 SOP 형태로 다듬어** 안내하며, 과거 유사사례 및 연계 현장 사진·영상 기록도 함께 추천합니다.)")
+        c_mode1, c_mode2 = st.columns([2.2, 1.0])
+        with c_mode1:
+            ans_style_mode = st.radio(
+                "🎯 답변 출력 스타일 선택",
+                ["⚡ 핵심 SOP & 실측 데이터 직접 답변 (권장)", "🌙 야간·신입 친절 가이드형 (안전수칙 포함)"],
+                horizontal=True,
+                key="kb_ans_style_mode"
+            )
+        with c_mode2:
+            if st.button("🧹 대화 내역 초기화", use_container_width=True, key="btn_clear_kb_chat"):
+                st.session_state.messages = [{
+                    "role": "assistant",
+                    "content": "대화 내역이 초기화되었습니다. 학습된 현장 지식(SOP)과 운영일지·고장이력·순회점검 DB를 통합 검색해 정확하게 답변해 드립니다."
+                }]
+                st.rerun()
+
         if "messages" not in st.session_state:
             st.session_state.messages = [{
                 "role": "assistant",
-                "content": "안녕하세요! 단월공공하수처리시설(KNR+IPR) 및 소규모 6개소 자율운전 제어 도우미입니다. 학습된 현장 지식과 과거 유사 사례(예: 3년 전 기록)를 **현장 조치 SOP로 정제**하여 안내해 드립니다."
+                "content": "안녕하세요! 단월공공하수처리시설(KNR+IPR) 및 소규모 6개소 자율운전 제어 도우미입니다. 학습된 현장 지식(SOP)과 운영일지·설비 고장이력·순회점검 마스터 DB를 통합 검색하여 핵심만 정확하게 답변해 드립니다."
             }]
         for msg in st.session_state.messages:
             with st.chat_message(msg["role"]):
                 st.markdown(msg["content"])
 
-        prompt = st.chat_input("질문을 입력하세요 (예: T-P가 높을 때 대응법, 3년 전 유사 설비 조치법 등)")
+        prompt = st.chat_input("질문을 입력하세요 (예: T-P 높을 때 조치법, 메디아 차압 상승 대응, 산음 최근 수질/유량, 공기압축기 고장이력 등)")
         if prompt:
             st.session_state.messages.append({"role": "user", "content": prompt})
             with st.chat_message("user"):
                 st.markdown(prompt)
 
             hits = analyze_and_recommend_from_kb(prompt, df_kb_cur)
+            live_db_blocks = _query_live_master_dbs_for_chat(prompt)
             media_hits = find_matching_media(prompt, df_media_cur) if is_super_admin else []
 
-            if hits:
-                top_hit = hits[0]
-                top_ago_str = f" (약 {top_hit['_years_ago']}년 전 · {top_hit['_ev_date']})" if top_hit.get("_years_ago") is not None and top_hit["_years_ago"] >= 1 else (f" ({top_hit['_ev_date']})" if top_hit.get("_ev_date") else "")
-                refined_main_sop = _refine_to_sop_text(
-                    top_hit.get("학습답변_SOP", ""),
-                    category=top_hit.get("카테고리", "현장노하우"),
-                    ev_date=top_hit.get("_ev_date", ""),
-                    title_hint=top_hit.get("질문예시", "")
-                )
-                is_new_q = any(w in str(prompt) for w in ["신입", "인사발령", "전입", "처음", "초보", "야간", "당직", "모르", "어떻게"])
-                friendly_main_sop = build_friendly_night_guide(prompt, refined_main_sop, is_newcomer=is_new_q)
-                ans_parts = [
-                    f"🎓 **[온프레미스 정제 SOP 안내 · {top_hit.get('카테고리', '현장노하우')}{top_ago_str}]**\n\n"
-                    f"{friendly_main_sop}\n\n"
-                    f"*(매칭 키워드: `{top_hit.get('핵심키워드', '-')}` | 로컬 지식DB `{top_hit.get('지식ID', '')}` 정제 반영)*"
-                ]
+            def _get_clean_sop_body(row_obj):
+                raw_s = str(row_obj.get("학습답변_SOP", "")).strip()
+                return raw_s
 
-                old_cases = [h for h in hits if h.get("_years_ago") is not None and h["_years_ago"] >= 2]
-                if old_cases:
-                    rec_lines = ["\n\n---\n🔎 **과거 유사 사건 자동 분석 및 정제 추천 대응방안**"]
-                    for oc in old_cases[:3]:
-                        y_diff = oc["_years_ago"]
-                        d_lbl = oc["_ev_date"] or "연도 미상"
-                        q_lbl = oc.get("질문예시", "")
-                        refined_oc = _refine_to_sop_text(oc.get("학습답변_SOP", ""), category=oc.get("카테고리", ""), ev_date=d_lbl, title_hint=q_lbl)
-                        rec_lines.append(f"• **[{y_diff}년 전 유사 사례 · {d_lbl}]** {q_lbl}\n{refined_oc}")
-                    ans_parts.append("\n".join(rec_lines))
-                elif len(hits) > 1:
-                    extra_lines = ["\n\n---\n📌 **함께 참고할 관련 정제 SOP**"]
-                    for eh in hits[1:3]:
-                        d_lbl = f" ({eh['_ev_date']})" if eh.get("_ev_date") else ""
-                        refined_eh = _refine_to_sop_text(eh.get("학습답변_SOP", ""), category=eh.get("카테고리", ""), ev_date=eh.get("_ev_date", ""), title_hint=eh.get("질문예시", ""))
-                        extra_lines.append(f"• **[{eh.get('카테고리', '학습')}{d_lbl}]**\n{refined_eh}")
-                    ans_parts.append("\n".join(extra_lines))
+            if hits or live_db_blocks:
+                ans_parts = []
+                if hits:
+                    top_hit = hits[0]
+                    top_ago_str = f" (약 {top_hit['_years_ago']}년 전 · {top_hit['_ev_date']})" if top_hit.get("_years_ago") is not None and top_hit["_years_ago"] >= 1 else (f" ({top_hit['_ev_date']})" if top_hit.get("_ev_date") else "")
+                    clean_main_sop = _get_clean_sop_body(top_hit)
+                    use_night_guide = ("야간·신입" in ans_style_mode) or any(w in str(prompt) for w in ["신입", "인사발령", "전입", "야간가이드", "당직가이드"])
+                    if use_night_guide:
+                        display_body = build_friendly_night_guide(prompt, clean_main_sop, is_newcomer=True)
+                    else:
+                        display_body = clean_main_sop
+
+                    ans_parts.append(
+                        f"🎓 **[학습 지식 답변 · {top_hit.get('카테고리', '현장노하우')}{top_ago_str}]**\n"
+                        f"📌 **관련 항목**: {top_hit.get('질문예시', '-')}\n\n"
+                        f"{display_body}\n\n"
+                        f"*(매칭 키워드: `{top_hit.get('핵심키워드', '-')}` | 지식ID `{top_hit.get('지식ID', '')}`)*"
+                    )
+
+                    old_cases = [h for h in hits[1:] if h.get("_years_ago") is not None and h["_years_ago"] >= 2]
+                    if old_cases:
+                        rec_lines = ["\n\n---\n🔎 **과거 유사 사례 추천 대응방안**"]
+                        for oc in old_cases[:2]:
+                            y_diff = oc["_years_ago"]
+                            d_lbl = oc["_ev_date"] or "연도 미상"
+                            q_lbl = oc.get("질문예시", "")
+                            rec_lines.append(f"• **[{y_diff}년 전 · {d_lbl}] {q_lbl}**\n{_get_clean_sop_body(oc)}")
+                        ans_parts.append("\n".join(rec_lines))
+                    elif len(hits) > 1:
+                        extra_lines = ["\n\n---\n📌 **함께 참고할 관련 학습 답변**"]
+                        for eh in hits[1:3]:
+                            d_lbl = f" ({eh['_ev_date']})" if eh.get("_ev_date") else ""
+                            extra_lines.append(f"• **[{eh.get('카테고리', '학습')}{d_lbl}] {eh.get('질문예시', '')}**\n{_get_clean_sop_body(eh)}")
+                        ans_parts.append("\n".join(extra_lines))
+
+                if live_db_blocks:
+                    prefix_sep = "\n\n---\n" if ans_parts else ""
+                    ans_parts.append(prefix_sep + "\n\n".join(live_db_blocks))
 
                 if media_hits:
                     m_lines = ["\n\n---\n📸 **연계된 고장 사진·점검 영상 기록**"]
@@ -6736,17 +6921,11 @@ elif menu == "🤖 5. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프
                     ans_parts.append("\n".join(m_lines))
 
                 ans = "".join(ans_parts)
-            elif df_kb_cur.empty:
-                ans = (
-                    "📭 **아직 학습된 데이터가 없습니다.**\n\n"
-                    "직접 학습시킨 데이터만 바탕으로 정제된 SOP를 안내해 드립니다. "
-                    "**최고관리자** 계정으로 로그인한 뒤 **[2. 현장 노하우·다양한 문서 학습시키기]** 탭에서 내용을 등록해 주세요."
-                )
             else:
                 ans = (
-                    f"🔍 **({prompt})에 일치하는 내 학습 데이터가 아직 없습니다.**\n\n"
-                    "임의 추측 답변을 생성하지 않으며, 등록된 내 학습 데이터 중에서만 정제하여 안내합니다. "
-                    "**최고관리자** 권한으로 **[2. 현장 노하우·다양한 문서 학습시키기]** 탭에서 해당 내용을 추가해 주세요."
+                    f"🔍 **`{prompt}`**에 정확히 일치하는 학습 데이터나 마스터 DB 기록을 찾지 못했습니다.\n\n"
+                    "• **검색 팁**: 핵심 설비명 또는 수질 항목명(예: `T-P`, `메디아 차압`, `공기압축기`, `탈수기`, `산음 수질`)으로 짧게 질문하시면 더 정확히 매칭됩니다.\n"
+                    "• **직접 학습 추가**: **최고관리자** 계정으로 **[2. 현장 노하우·다양한 문서 학습시키기]** 탭에서 해당 질문과 원하는 답변을 등록하시면 다음부터 즉시 정확한 SOP로 답변합니다."
                 )
 
             with st.chat_message("assistant"):
@@ -6768,13 +6947,14 @@ elif menu == "🤖 5. 단월 AI 지능형 공정 Q&A 챗봇 (오프라인 온프
                 with kc3:
                     kb_ev_date = st.date_input("사건/기록 발생일 (3년 전 등)", value=datetime.date(2023, 11, 27), key="kb_ev_date_in")
                 kb_q = st.text_input("대표 질문 예시 / 사건명", placeholder="예: IPR 메디아 여과 차압이 높을 때 어떻게 조치해?")
-                kb_a = st.text_area("원본 메모 / 현장 조치 내용 (입력 시 SOP 형태로 자동 정제됨)", height=130, placeholder="예: 역세척 주기 단축, 공기압축기 압력 확인, 워시박스·에어렌서 배관 막힘 점검, 35kPa 이상 시 메디아 점검")
-                if st.form_submit_button("💾 SOP로 다듬어 AI 학습시키기 (영구 저장)", type="primary", use_container_width=True):
+                kb_a = st.text_area("원하는 답변 / 현장 조치 내용", height=130, placeholder="예: 역세척 주기 단축, 공기압축기 압력 확인, 워시박스·에어렌서 배관 막힘 점검, 35kPa 이상 시 메디아 점검")
+                keep_exact_ans = st.checkbox("내가 입력한 문장 그대로 저장 및 출력 (SOP 자동 문구 변환 끄기)", value=True, key="kb_keep_exact_chk")
+                if st.form_submit_button("💾 AI 학습시키기 (영구 저장)", type="primary", use_container_width=True):
                     if kb_kw.strip() and kb_a.strip():
                         new_kid = f"KB-{datetime.datetime.now(KST).strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:4]}"
                         now_str = datetime.datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
                         ev_s = kb_ev_date.strftime("%Y-%m-%d")
-                        refined_sop = _refine_to_sop_text(kb_a.strip(), category=kb_cat, ev_date=ev_s, title_hint=kb_q.strip())
+                        refined_sop = kb_a.strip() if keep_exact_ans else _refine_to_sop_text(kb_a.strip(), category=kb_cat, ev_date=ev_s, title_hint=kb_q.strip())
                         df_new_k = pd.DataFrame([{
                             "지식ID": new_kid,
                             "카테고리": kb_cat,
