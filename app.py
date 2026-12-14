@@ -3607,11 +3607,11 @@ def _build_owpml_table_xml(headers, left_lines, right_lines):
         '<hp:tr>'
         f'<hp:tc name="" header="1" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
         f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_paras([headers[0]], True)}</hp:subList>'
-        '<hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="33000" height="3200"/><hp:cellMar left="400" right="400" top="200" bottom="200"/>'
+        '<hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="33000" height="3400"/><hp:cellMar left="450" right="450" top="250" bottom="250"/>'
         '</hp:tc>'
         f'<hp:tc name="" header="1" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
         f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_paras([headers[1]], True)}</hp:subList>'
-        '<hp:cellAddr colAddr="1" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="33000" height="3200"/><hp:cellMar left="400" right="400" top="200" bottom="200"/>'
+        '<hp:cellAddr colAddr="1" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="33000" height="3400"/><hp:cellMar left="450" right="450" top="250" bottom="250"/>'
         '</hp:tc>'
         '</hp:tr>'
     )
@@ -3619,11 +3619,11 @@ def _build_owpml_table_xml(headers, left_lines, right_lines):
         '<hp:tr>'
         f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
         f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="TOP" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_paras(left_lines, False)}</hp:subList>'
-        '<hp:cellAddr colAddr="0" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="33000" height="36000"/><hp:cellMar left="500" right="500" top="400" bottom="400"/>'
+        '<hp:cellAddr colAddr="0" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="33000" height="38000"/><hp:cellMar left="550" right="550" top="450" bottom="450"/>'
         '</hp:tc>'
         f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
         f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="TOP" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_paras(right_lines, False)}</hp:subList>'
-        '<hp:cellAddr colAddr="1" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="33000" height="36000"/><hp:cellMar left="500" right="500" top="400" bottom="400"/>'
+        '<hp:cellAddr colAddr="1" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="33000" height="38000"/><hp:cellMar left="550" right="550" top="450" bottom="450"/>'
         '</hp:tc>'
         '</hp:tr>'
     )
@@ -3631,7 +3631,7 @@ def _build_owpml_table_xml(headers, left_lines, right_lines):
         '<hp:p id="2147483648" paraPrIDRef="17" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">'
         '<hp:run charPrIDRef="59">'
         '<hp:tbl id="2001" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="1" rowCnt="2" colCnt="2" cellSpacing="0" borderFillIDRef="3" noAdjust="0">'
-        '<hp:sz width="66000" widthRelTo="ABSOLUTE" height="39200" heightRelTo="ABSOLUTE"/>'
+        '<hp:sz width="66000" widthRelTo="ABSOLUTE" height="41400" heightRelTo="ABSOLUTE"/>'
         '<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>'
         '<hp:outMargin left="0" right="0" top="200" bottom="200"/><hp:inMargin left="0" right="0" top="0" bottom="0"/>'
         + hdr_row + body_row +
@@ -3665,7 +3665,7 @@ def generate_meeting_doc_hwpx(year, month, title_txt, date_txt, dept_txt, done_p
                 first_p = f'<hp:p id="0" paraPrIDRef="3" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="25">{sec_pr_xml}<hp:ctrl>{col_pr_xml}</hp:ctrl></hp:run></hp:p>'
                 header_ps = (
                     f'<hp:p id="0" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="31"><hp:t>{_escape_hwp_xml(dept_txt)}</hp:t></hp:run></hp:p>'
-                    f'<hp:p id="0" paraPrIDRef="17" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="31"><hp:t>□ 주요 현안 사항 ({_escape_hwp_xml(date_txt)})</hp:t></hp:run></hp:p>'
+                    f'<hp:p id="0" paraPrIDRef="17" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="31"><hp:t>□ 주요 현안 사항</hp:t></hp:run></hp:p>'
                 )
                 tbl_xml = _build_owpml_table_xml(
                     [f"실시사항 ({done_period})", f"예정사항 ({plan_period})"],
