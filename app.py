@@ -3390,7 +3390,7 @@ def generate_html_to_pdf_bytes(html_str):
         buf = io.BytesIO()
         pw, ph = A4
         c = canvas.Canvas(buf, pagesize=A4)
-        margin = 12 * mm
+        margin = 9 * mm
         usable_w = pw - 2 * margin
         title_m = re.search(r'<div class="doc-title">(.*?)</div>', html_str, re.DOTALL)
         title_txt = re.sub(r'<[^>]+>', '', title_m.group(1)).strip() if title_m else "약 품 검 수 확 인 서"
@@ -3405,8 +3405,8 @@ def generate_html_to_pdf_bytes(html_str):
                 vals = [html.unescape(re.sub(r'<[^>]+>', '', x)).strip() for x in re.findall(r'<td[^>]*>(.*?)</td>', rows[0], re.DOTALL)]
         headers = ["날짜", "처리장명", "약품명", "수량(kg)", "현장검수자", "비고"]
         ratios = [0.15, 0.23, 0.16, 0.14, 0.19, 0.13]
-        top_y = ph - 32 * mm
-        row_h = 10 * mm
+        top_y = ph - 26 * mm
+        row_h = 7.5 * mm
         x = margin
         for h_t, r_w in zip(headers, ratios):
             w = usable_w * r_w
@@ -3431,7 +3431,7 @@ def generate_html_to_pdf_bytes(html_str):
         c.rect(margin + usable_w * 0.68, top_y - 3 * row_h, usable_w * 0.32, row_h)
 
         imgs = re.findall(r'src="data:image/png;base64,([^"]+)"', html_str)
-        box_h = 74 * mm
+        box_h = 68 * mm
         box_w = 110 * mm
         for idx_img in range(2):
             by = top_y - 3 * row_h - 6 * mm - (idx_img + 1) * box_h
@@ -3439,7 +3439,7 @@ def generate_html_to_pdf_bytes(html_str):
             if idx_img < len(imgs):
                 img_bytes = base64.b64decode(imgs[idx_img])
                 ir = ImageReader(io.BytesIO(img_bytes))
-                c.drawImage(ir, margin + (usable_w - box_w) / 2, by + (box_h - 70 * mm) / 2, width=box_w, height=70 * mm, preserveAspectRatio=True)
+                c.drawImage(ir, margin + (usable_w - box_w) / 2, by + (box_h - 70 * mm) / 2, width=104 * mm, height=64 * mm, preserveAspectRatio=True)
         cap_m = re.search(r'<td class="cap-val">(.*?)</td>', html_str, re.DOTALL)
         cap_v = html.unescape(re.sub(r'<[^>]+>', '', cap_m.group(1))).strip() if cap_m else ""
         cap_y = top_y - 3 * row_h - 6 * mm - 2 * box_h - 11 * mm
@@ -4075,7 +4075,7 @@ def generate_inspection_doc_hwpx(
     base_bytes = _get_base_hwpx_template_bytes(None, 11)
     out_buf = io.BytesIO()
 
-    def _pic_xml(bin_id: str, inst_id: str, width_hu=31181, height_hu=21260):
+    def _pic_xml(bin_id: str, inst_id: str, width_hu=29480, height_hu=16200):
         # 110mm x 75mm 고정 규격 (31181 x 21260 HWPUNIT)
         return (
             f'<hp:pic id="{inst_id}" zOrder="0" numberingType="PICTURE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" href="" groupLevel="0" instid="{inst_id}" reverse="0">'
@@ -4086,10 +4086,10 @@ def generate_inspection_doc_hwpx(
             f'<hp:rotationInfo angle="0" centerX="{width_hu//2}" centerY="{height_hu//2}" rotateimage="1"/>'
             '<hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:scaMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo>'
             f'<hc:img binaryItemIDRef="{bin_id}" bright="0" contrast="0" effect="REAL_PIC" alpha="0"/>'
-            '<hp:imgRect><hc:pt0 x="0" y="0"/><hc:pt1 x="31181" y="0"/><hc:pt2 x="31181" y="21260"/><hc:pt3 x="0" y="21260"/></hp:imgRect>'
-            '<hp:imgClip left="0" right="31181" top="0" bottom="21260"/>'
+            '<hp:imgRect><hc:pt0 x="0" y="0"/><hc:pt1 x="29480" y="0"/><hc:pt2 x="29480" y="16200"/><hc:pt3 x="0" y="16200"/></hp:imgRect>'
+            '<hp:imgClip left="0" right="29480" top="0" bottom="16200"/>'
             '<hp:inMargin left="0" right="0" top="0" bottom="0"/>'
-            '<hp:imgDim dimwidth="31181" dimheight="21260"/>'
+            '<hp:imgDim dimwidth="29480" dimheight="16200"/>'
             '<hp:effects/>'
             f'<hp:sz width="{width_hu}" widthRelTo="ABSOLUTE" height="{height_hu}" heightRelTo="ABSOLUTE" protect="0"/>'
             '<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>'
@@ -4122,7 +4122,7 @@ def generate_inspection_doc_hwpx(
                 if sec_pr_xml:
                     sec_pr_xml = re.sub(
                         r"<hp:pagePr\b.*?</hp:pagePr>",
-                        '<hp:pagePr landscape="NARROWLY" width="59528" height="84188" gutterType="LEFT_ONLY"><hp:margin header="2834" footer="2834" gutter="0" left="5669" right="5669" top="4252" bottom="4252"/></hp:pagePr>',
+                        '<hp:pagePr landscape="NARROWLY" width="59528" height="84188" gutterType="LEFT_ONLY"><hp:margin header="850" footer="850" gutter="0" left="5669" right="5669" top="1417" bottom="1417"/></hp:pagePr>',
                         sec_pr_xml,
                         flags=re.DOTALL,
                     )
@@ -4138,24 +4138,24 @@ def generate_inspection_doc_hwpx(
                 r0_cells = "".join([
                     f'<hp:tc name="" header="1" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21">'
                     f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p(hdr_names[i], "16", "2")}</hp:subList>'
-                    f'<hp:cellAddr colAddr="{i}" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="{col_ws[i]}" height="2200"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
+                    f'<hp:cellAddr colAddr="{i}" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="{col_ws[i]}" height="1550"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
                     for i in range(6)
                 ])
                 r1_cells = "".join([
                     f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21">'
                     f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p(row_vals[i], "16", "1")}</hp:subList>'
-                    f'<hp:cellAddr colAddr="{i}" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="{col_ws[i]}" height="2400"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
+                    f'<hp:cellAddr colAddr="{i}" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="{col_ws[i]}" height="1700"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
                     for i in range(6)
                 ])
                 r2_cells = (
-                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p("합          계", "16", "2")}</hp:subList><hp:cellAddr colAddr="0" rowAddr="2"/><hp:cellSpan colSpan="3" rowSpan="1"/><hp:cellSz width="{sum(col_ws[:3])}" height="2200"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
-                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p(total_str, "16", "2")}</hp:subList><hp:cellAddr colAddr="3" rowAddr="2"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="{col_ws[3]}" height="2200"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
-                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p("", "16", "1")}</hp:subList><hp:cellAddr colAddr="4" rowAddr="2"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="{sum(col_ws[4:])}" height="2200"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
+                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p("합          계", "16", "2")}</hp:subList><hp:cellAddr colAddr="0" rowAddr="2"/><hp:cellSpan colSpan="3" rowSpan="1"/><hp:cellSz width="{sum(col_ws[:3])}" height="1550"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
+                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p(total_str, "16", "2")}</hp:subList><hp:cellAddr colAddr="3" rowAddr="2"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="{col_ws[3]}" height="1550"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
+                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p("", "16", "1")}</hp:subList><hp:cellAddr colAddr="4" rowAddr="2"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="{sum(col_ws[4:])}" height="1550"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
                 )
                 main_tbl = (
                     '<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="1">'
                     '<hp:tbl id="3001" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="0" rowCnt="3" colCnt="6" cellSpacing="0" borderFillIDRef="21" noAdjust="0">'
-                    '<hp:sz width="48188" widthRelTo="ABSOLUTE" height="6800" heightRelTo="ABSOLUTE" protect="0"/>'
+                    '<hp:sz width="48188" widthRelTo="ABSOLUTE" height="4800" heightRelTo="ABSOLUTE" protect="0"/>'
                     '<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>'
                     '<hp:outMargin left="0" right="0" top="141" bottom="283"/><hp:inMargin left="141" right="141" top="141" bottom="141"/>'
                     f'<hp:tr>{r0_cells}</hp:tr><hp:tr>{r1_cells}</hp:tr><hp:tr>{r2_cells}</hp:tr>'
@@ -4174,13 +4174,13 @@ def generate_inspection_doc_hwpx(
                 photo_tbl = (
                     '<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="1">'
                     '<hp:tbl id="3002" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="0" rowCnt="3" colCnt="2" cellSpacing="0" borderFillIDRef="21" noAdjust="0">'
-                    '<hp:sz width="48188" widthRelTo="ABSOLUTE" height="47600" heightRelTo="ABSOLUTE" protect="0"/>'
+                    '<hp:sz width="48188" widthRelTo="ABSOLUTE" height="37800" heightRelTo="ABSOLUTE" protect="0"/>'
                     '<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>'
                     '<hp:outMargin left="0" right="0" top="141" bottom="141"/><hp:inMargin left="141" right="141" top="141" bottom="141"/>'
-                    f'<hp:tr><hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{top_cell_inner}</hp:subList><hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="48188" height="22600"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc></hp:tr>'
-                    f'<hp:tr><hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{bot_cell_inner}</hp:subList><hp:cellAddr colAddr="0" rowAddr="1"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="48188" height="22600"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc></hp:tr>'
-                    f'<hp:tr><hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p("사진설명", "16", "2")}</hp:subList><hp:cellAddr colAddr="0" rowAddr="2"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="8500" height="2400"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
-                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p(caption_str, "16", "2")}</hp:subList><hp:cellAddr colAddr="1" rowAddr="2"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="39688" height="2400"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc></hp:tr>'
+                    f'<hp:tr><hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{top_cell_inner}</hp:subList><hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="48188" height="17600"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc></hp:tr>'
+                    f'<hp:tr><hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{bot_cell_inner}</hp:subList><hp:cellAddr colAddr="0" rowAddr="1"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="48188" height="17600"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc></hp:tr>'
+                    f'<hp:tr><hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p("사진설명", "16", "2")}</hp:subList><hp:cellAddr colAddr="0" rowAddr="2"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="8500" height="1700"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
+                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p(caption_str, "16", "2")}</hp:subList><hp:cellAddr colAddr="1" rowAddr="2"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="39688" height="1700"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc></hp:tr>'
                     '</hp:tbl></hp:run></hp:p>'
                 )
 
@@ -4220,12 +4220,12 @@ def build_inspection_doc_html(
     norm_top_b64, _ = normalize_inspection_photo_b64(top_b64, 640, 440) if top_b64 else ("", None)
     norm_bot_b64, _ = normalize_inspection_photo_b64(bottom_b64, 640, 440) if bottom_b64 else ("", None)
     top_html = (
-        f'<img src="data:image/png;base64,{norm_top_b64}" style="width:110mm; height:75mm; object-fit:contain; display:block; margin:0 auto;" />'
+        f'<img src="data:image/png;base64,{norm_top_b64}" style="width:104mm; height:64mm; object-fit:contain; display:block; margin:0 auto;" />'
         if norm_top_b64
         else '<div style="color:#64748b; font-size:10pt;">상단 현장 납품 사진 미등록</div>'
     )
     bottom_html = (
-        f'<img src="data:image/png;base64,{norm_bot_b64}" style="width:110mm; height:75mm; object-fit:contain; display:block; margin:0 auto;" />'
+        f'<img src="data:image/png;base64,{norm_bot_b64}" style="width:104mm; height:64mm; object-fit:contain; display:block; margin:0 auto;" />'
         if norm_bot_b64
         else '<div style="color:#64748b; font-size:10pt;">하단 현장입고 / 계근표 사진 미등록</div>'
     )
@@ -4234,16 +4234,16 @@ def build_inspection_doc_html(
 <head>
 <meta charset="UTF-8">
 <style>
-  @page {{ size: A4 portrait; margin: 12mm; }}
+  @page {{ size: A4 portrait; margin: 8mm 12mm; }}
   body {{ font-family: "Malgun Gothic", "맑은 고딕", sans-serif; margin: 0; padding: 12px; background: #fff; color: #000; }}
   .doc-box {{ width: 170mm; max-width: 170mm; margin: 0 auto; background: #fff; box-sizing: border-box; }}
-  .doc-title {{ text-align: center; font-size: 20pt; font-weight: 700; letter-spacing: 12px; margin: 4px 0 14px 0; }}
+  .doc-title {{ text-align: center; font-size: 19pt; font-weight: 700; letter-spacing: 12px; margin: 2px 0 8px 0; }}
   table.main-tbl {{ width: 170mm; border-collapse: collapse; table-layout: fixed; font-size: 10pt; }}
-  table.main-tbl th, table.main-tbl td {{ border: 1.2px solid #000; height: 8.5mm; padding: 2mm 1.5mm; text-align: center; vertical-align: middle; box-sizing: border-box; }}
+  table.main-tbl th, table.main-tbl td {{ border: 1.2px solid #000; height: 7.2mm; padding: 1.2mm 1.5mm; text-align: center; vertical-align: middle; box-sizing: border-box; }}
   table.main-tbl th {{ background: #f3f4f6; font-weight: 700; }}
   table.photo-tbl {{ width: 170mm; border-collapse: collapse; table-layout: fixed; margin-top: 4mm; font-size: 10pt; }}
   table.photo-tbl td {{ border: 1.2px solid #000; text-align: center; vertical-align: middle; box-sizing: border-box; }}
-  .photo-area {{ width: 170mm; height: 82mm; padding: 2mm; }}
+  .photo-area {{ width: 170mm; height: 68mm; padding: 1.5mm; }}
   .cap-label {{ width: 30mm; height: 9mm; font-weight: 700; background: #f8fafc; }}
   .cap-val {{ width: 140mm; height: 9mm; font-weight: 700; font-size: 10pt; }}
   @media print {{ .no-print {{ display: none !important; }} body {{ padding: 0; }} }}
@@ -6047,7 +6047,7 @@ elif menu == "📊 2. 공공하수도시설 월간보고서 (HWPX) AI 자동편�
         <head>
         <meta charset="UTF-8">
         <style>
-            @page {{ size: A4 portrait; margin: 12mm; }}
+            @page {{ size: A4 portrait; margin: 8mm 12mm; }}
             body {{ font-family: 'Malgun Gothic', '맑은 고딕', '바탕', sans-serif; color: #000; margin: 12px; font-size: 12pt; line-height: 1.6; letter-spacing: 0em; }}
             .report-page {{ max-width: 780px; margin: 0 auto 28px auto; padding: 15px; border: 1px solid #ddd; background: #fff; page-break-after: always; }}
             h2.sec-title {{ font-size: 20pt; font-weight: bold; text-align: center; border-bottom: 2px solid #000; padding-bottom: 6px; margin-top: 10px; margin-bottom: 12px; letter-spacing: 0em; }}
@@ -9860,7 +9860,7 @@ elif menu == "📝 8. TBM 표준회의록 AI 자동작성/출력 & 보관함":
         <head>
         <meta charset="UTF-8">
         <style>
-            @page {{ size: A4 portrait; margin: 12mm; }}
+            @page {{ size: A4 portrait; margin: 8mm 12mm; }}
             body {{ font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; margin: 10px; color: #000; }}
             .chk-container {{ max-width: 720px; margin: 0 auto; }}
             table.chk-table {{ width: 100%; border-collapse: collapse; border: 1.5px solid #000; table-layout: fixed; }}
