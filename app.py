@@ -3381,6 +3381,75 @@ def generate_html_to_pdf_bytes(html_str):
         from weasyprint import HTML
         return HTML(string=html_str).write_pdf()
     except Exception:
+        pass
+    try:
+        from reportlab.pdfgen import canvas
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.units import mm
+        from reportlab.lib.utils import ImageReader
+        buf = io.BytesIO()
+        pw, ph = A4
+        c = canvas.Canvas(buf, pagesize=A4)
+        margin = 12 * mm
+        usable_w = pw - 2 * margin
+        title_m = re.search(r'<div class="doc-title">(.*?)</div>', html_str, re.DOTALL)
+        title_txt = re.sub(r'<[^>]+>', '', title_m.group(1)).strip() if title_m else "약 품 검 수 확 인 서"
+        c.setFont("Helvetica-Bold", 16)
+        c.drawCentredString(pw / 2, ph - 22 * mm, title_txt)
+
+        tds = re.findall(r'<table class="main-tbl">.*?<tbody>(.*?)</tbody>', html_str, re.DOTALL)
+        vals = []
+        if tds:
+            rows = re.findall(r'<tr>(.*?)</tr>', tds[0], re.DOTALL)
+            if rows:
+                vals = [html.unescape(re.sub(r'<[^>]+>', '', x)).strip() for x in re.findall(r'<td[^>]*>(.*?)</td>', rows[0], re.DOTALL)]
+        headers = ["날짜", "처리장명", "약품명", "수량(kg)", "현장검수자", "비고"]
+        ratios = [0.15, 0.23, 0.16, 0.14, 0.19, 0.13]
+        top_y = ph - 32 * mm
+        row_h = 10 * mm
+        x = margin
+        for h_t, r_w in zip(headers, ratios):
+            w = usable_w * r_w
+            c.rect(x, top_y - row_h, w, row_h)
+            c.setFont("Helvetica-Bold", 9)
+            c.drawCentredString(x + w / 2, top_y - row_h * 0.65, h_t)
+            x += w
+        x = margin
+        for i, r_w in enumerate(ratios):
+            w = usable_w * r_w
+            c.rect(x, top_y - 2 * row_h, w, row_h)
+            v_t = vals[i] if i < len(vals) else ""
+            c.setFont("Helvetica", 9)
+            c.drawCentredString(x + w / 2, top_y - 1.65 * row_h, v_t[:24])
+            x += w
+        tot_m = re.search(r'합\s*&nbsp;.*?</td>\s*<td[^>]*>(.*?)</td>', html_str, re.DOTALL)
+        tot_v = html.unescape(re.sub(r'<[^>]+>', '', tot_m.group(1))).strip() if tot_m else ""
+        c.rect(margin, top_y - 3 * row_h, usable_w * 0.54, row_h)
+        c.drawCentredString(margin + usable_w * 0.27, top_y - 2.65 * row_h, "합 계")
+        c.rect(margin + usable_w * 0.54, top_y - 3 * row_h, usable_w * 0.14, row_h)
+        c.drawCentredString(margin + usable_w * 0.61, top_y - 2.65 * row_h, tot_v)
+        c.rect(margin + usable_w * 0.68, top_y - 3 * row_h, usable_w * 0.32, row_h)
+
+        imgs = re.findall(r'src="data:image/png;base64,([^"]+)"', html_str)
+        box_h = 74 * mm
+        box_w = 110 * mm
+        for idx_img in range(2):
+            by = top_y - 3 * row_h - 6 * mm - (idx_img + 1) * box_h
+            c.rect(margin, by, usable_w, box_h)
+            if idx_img < len(imgs):
+                img_bytes = base64.b64decode(imgs[idx_img])
+                ir = ImageReader(io.BytesIO(img_bytes))
+                c.drawImage(ir, margin + (usable_w - box_w) / 2, by + (box_h - 70 * mm) / 2, width=box_w, height=70 * mm, preserveAspectRatio=True)
+        cap_m = re.search(r'<td class="cap-val">(.*?)</td>', html_str, re.DOTALL)
+        cap_v = html.unescape(re.sub(r'<[^>]+>', '', cap_m.group(1))).strip() if cap_m else ""
+        cap_y = top_y - 3 * row_h - 6 * mm - 2 * box_h - 11 * mm
+        c.rect(margin, cap_y, 32 * mm, 11 * mm)
+        c.drawCentredString(margin + 16 * mm, cap_y + 3.5 * mm, "사진설명")
+        c.rect(margin + 32 * mm, cap_y, usable_w - 32 * mm, 11 * mm)
+        c.drawCentredString(margin + 32 * mm + (usable_w - 32 * mm) / 2, cap_y + 3.5 * mm, cap_v)
+        c.save()
+        return buf.getvalue()
+    except Exception:
         return html_str.encode('utf-8')
 
 MEETING_DOCS_DB = "danwol_monthly_meeting_docs.json"
@@ -4151,14 +4220,14 @@ def build_inspection_doc_html(
     norm_top_b64, _ = normalize_inspection_photo_b64(top_b64, 640, 440) if top_b64 else ("", None)
     norm_bot_b64, _ = normalize_inspection_photo_b64(bottom_b64, 640, 440) if bottom_b64 else ("", None)
     top_html = (
-        f'<img src="data:image/png;base64,{norm_top_b64}" style="width:420px; height:260px; object-fit:contain; display:block; margin:0 auto;" />'
+        f'<img src="data:image/png;base64,{norm_top_b64}" style="width:110mm; height:75mm; object-fit:contain; display:block; margin:0 auto;" />'
         if norm_top_b64
-        else '<div style="color:#64748b; font-size:12px;">상단 현장 납품 사진 미등록</div>'
+        else '<div style="color:#64748b; font-size:10pt;">상단 현장 납품 사진 미등록</div>'
     )
     bottom_html = (
-        f'<img src="data:image/png;base64,{norm_bot_b64}" style="width:420px; height:260px; object-fit:contain; display:block; margin:0 auto;" />'
+        f'<img src="data:image/png;base64,{norm_bot_b64}" style="width:110mm; height:75mm; object-fit:contain; display:block; margin:0 auto;" />'
         if norm_bot_b64
-        else '<div style="color:#64748b; font-size:12px;">하단 현장입고 / 계근표 사진 미등록</div>'
+        else '<div style="color:#64748b; font-size:10pt;">하단 현장입고 / 계근표 사진 미등록</div>'
     )
     return f"""<!DOCTYPE html>
 <html>
@@ -4167,16 +4236,16 @@ def build_inspection_doc_html(
 <style>
   @page {{ size: A4 portrait; margin: 12mm; }}
   body {{ font-family: "Malgun Gothic", "맑은 고딕", sans-serif; margin: 0; padding: 12px; background: #fff; color: #000; }}
-  .doc-box {{ max-width: 740px; margin: 0 auto; background: #fff; }}
-  .doc-title {{ text-align: center; font-size: 24px; font-weight: 700; letter-spacing: 12px; margin: 6px 0 16px 0; }}
-  table.main-tbl {{ width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; }}
-  table.main-tbl th, table.main-tbl td {{ border: 1.2px solid #000; padding: 7px 6px; text-align: center; vertical-align: middle; }}
+  .doc-box {{ width: 170mm; max-width: 170mm; margin: 0 auto; background: #fff; box-sizing: border-box; }}
+  .doc-title {{ text-align: center; font-size: 20pt; font-weight: 700; letter-spacing: 12px; margin: 4px 0 14px 0; }}
+  table.main-tbl {{ width: 170mm; border-collapse: collapse; table-layout: fixed; font-size: 10pt; }}
+  table.main-tbl th, table.main-tbl td {{ border: 1.2px solid #000; height: 8.5mm; padding: 2mm 1.5mm; text-align: center; vertical-align: middle; box-sizing: border-box; }}
   table.main-tbl th {{ background: #f3f4f6; font-weight: 700; }}
-  table.photo-tbl {{ width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 12px; }}
-  table.photo-tbl td {{ border: 1.2px solid #000; text-align: center; vertical-align: middle; }}
-  .photo-area {{ height: 275px; padding: 8px; }}
-  .cap-label {{ width: 110px; height: 36px; font-weight: 700; background: #f8fafc; }}
-  .cap-val {{ height: 36px; font-weight: 700; font-size: 12.5px; }}
+  table.photo-tbl {{ width: 170mm; border-collapse: collapse; table-layout: fixed; margin-top: 4mm; font-size: 10pt; }}
+  table.photo-tbl td {{ border: 1.2px solid #000; text-align: center; vertical-align: middle; box-sizing: border-box; }}
+  .photo-area {{ width: 170mm; height: 82mm; padding: 2mm; }}
+  .cap-label {{ width: 30mm; height: 9mm; font-weight: 700; background: #f8fafc; }}
+  .cap-val {{ width: 140mm; height: 9mm; font-weight: 700; font-size: 10pt; }}
   @media print {{ .no-print {{ display: none !important; }} body {{ padding: 0; }} }}
 </style>
 </head>
