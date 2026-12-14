@@ -3427,76 +3427,87 @@ def build_meeting_doc_html(year, month, title_txt, date_txt, dept_txt, done_peri
     def _fmt_lines_html(raw_t):
         out_l = []
         for raw_ln in str(raw_t or "").splitlines():
-            s = raw_ln.strip()
-            if not s:
+            s = raw_ln.rstrip()
+            if not s.strip():
                 continue
-            if not s.startswith(("○", "●", "-", "·")):
-                s = "○ " + s
-            out_l.append(f"<div style='margin-bottom:7px; line-height:1.55; word-break:keep-all;'>{html.escape(s)}</div>")
+            if not s.lstrip().startswith(("○", "●", "-", "·")):
+                s = "○ " + s.lstrip()
+            out_l.append(f"<div style='margin-bottom:2px; line-height:1.4; letter-spacing:-0.36px; word-break:keep-all;'>{html.escape(s)}</div>")
         return "".join(out_l) if out_l else "<div style='color:#64748b;'>해당 내역 없음</div>"
 
-    toc_items = [
-        "1. &nbsp;감사정보팀 &nbsp;............",
-        "2. &nbsp;재난안전팀 &nbsp;............",
-        "3. &nbsp;전략기획팀 &nbsp;............",
-        "4. &nbsp;경영지원팀 &nbsp;............",
-        "5. &nbsp;재무회계팀 &nbsp;............",
-        "6. &nbsp;전략사업TF팀 &nbsp;........",
-        "7. &nbsp;시설사업본부 &nbsp;........",
-        "8. &nbsp;환경사업본부 &nbsp;........",
+    toc_rows = [
+        ("1. &nbsp;&nbsp;감사정보팀", "··············"),
+        ("2. &nbsp;&nbsp;재난안전팀", "··············"),
+        ("3. &nbsp;&nbsp;전략기획팀", "··············"),
+        ("4. &nbsp;&nbsp;경영지원팀", "··············"),
+        ("5. &nbsp;&nbsp;재무회계팀", "··············"),
+        ("6. 전략사업TF팀", "··············"),
+        ("7. 시설사업본부", "··············"),
+        ("8. 환경사업본부", "··············"),
     ]
-    toc_html = "".join([f"<div style='font-size:17px; font-weight:600; margin:7px 0; text-align:left;'>{it}</div>" for it in toc_items])
+    toc_left_html = "".join([f"<div style='font-size:16pt; font-weight:400; line-height:1.6; margin-bottom:5px;'>{l}</div>" for l, _ in toc_rows])
+    toc_right_html = "".join([f"<div style='font-size:16pt; font-weight:400; line-height:1.3; margin-bottom:5px;'>{r}</div>" for _, r in toc_rows])
 
     return f"""<!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8">
 <style>
-  @page {{ size: A4 landscape; margin: 12mm; }}
+  @page {{ size: 297mm 210mm; margin: 5mm 15mm 5mm 15mm; }}
   body {{ font-family: "Malgun Gothic", "맑은 고딕", sans-serif; color:#000; background:#e2e8f0; margin:0; padding:12px; }}
   .page-sheet {{
-      width: 100%; max-width: 1020px; min-height: 620px; margin: 0 auto 18px auto;
-      background: #fff; border: 1px solid #cbd5e1; padding: 38px 46px; box-sizing: border-box;
+      width: 297mm; min-height: 210mm; margin: 0 auto 16px auto;
+      background: #fff; border: 1px solid #cbd5e1; padding: 15mm 15mm 15mm 15mm; box-sizing: border-box;
       position: relative; page-break-after: always;
   }}
   .page-sheet:last-child {{ page-break-after: auto; }}
-  .cover-title {{ text-align:center; font-size:38px; font-weight:900; letter-spacing:3px; margin:26px 0 32px 0; }}
-  .toc-box {{ width:390px; margin:0 auto 38px auto; border:1.4px solid #000; padding:18px 34px; text-align:center; }}
-  .toc-title {{ font-size:21px; font-weight:800; text-decoration:underline; margin-bottom:12px; }}
-  .cover-date {{ text-align:center; font-size:28px; font-weight:900; letter-spacing:2px; margin-top:24px; }}
-  .dept-bar {{ text-align:center; margin-bottom:22px; }}
-  .dept-pill {{ display:inline-block; font-size:22px; font-weight:900; border-top:2.5px solid #000; border-bottom:2.5px solid #000; padding:5px 34px; }}
-  .sec-hdr {{ font-size:19px; font-weight:900; margin:0 0 12px 0; }}
-  table.mtg-tbl {{ width:100%; border-collapse:collapse; table-layout:fixed; font-size:14.5px; }}
-  table.mtg-tbl th {{ border:1.4px solid #000; background:#eceff3; font-weight:800; padding:9px 10px; text-align:center; }}
-  table.mtg-tbl td {{ border:1.4px solid #000; padding:14px 16px; vertical-align:top; min-height:360px; }}
-  @media print {{ body {{ background:#fff; padding:0; }} .page-sheet {{ border:none; margin:0; padding:10mm; }} }}
+  .cover-title {{ text-align:center; font-size:42pt; font-weight:800; letter-spacing:1px; margin:14mm 0 12mm 0; line-height:1.6; }}
+  .toc-tbl {{ width:107.87mm; height:79.40mm; margin:0 auto 14mm auto; border-collapse:collapse; table-layout:fixed; }}
+  .toc-tbl td {{ border:1.2px solid #000; padding:2mm 1.8mm; vertical-align:middle; }}
+  .toc-hdr {{ text-align:center; font-size:19pt; font-weight:700; text-decoration:underline; height:8.05mm; }}
+  .cover-date {{ text-align:center; font-size:24pt; font-weight:800; letter-spacing:1px; margin-top:10mm; line-height:2.0; }}
+  .dept-tbl {{ width:94.15mm; height:9.52mm; margin:0 auto 5mm auto; border-collapse:collapse; }}
+  .dept-tbl td {{ border-top:2px solid #000; border-bottom:2px solid #000; border-left:none; border-right:none; text-align:center; vertical-align:middle; font-size:18pt; font-weight:700; }}
+  .sec-hdr {{ font-size:15pt; font-weight:700; margin:0 0 3mm 0; line-height:1.6; }}
+  table.mtg-tbl {{ width:265.44mm; border-collapse:collapse; table-layout:fixed; font-size:12pt; }}
+  table.mtg-tbl th {{ height:7.39mm; border:1.2px solid #000; background:#eceff3; font-size:12pt; font-weight:700; padding:0.5mm 1.8mm; text-align:center; vertical-align:middle; }}
+  table.mtg-tbl td {{ height:58.44mm; border:1.2px solid #000; padding:2mm 1.8mm 0.5mm 1.8mm; vertical-align:top; font-size:12pt; line-height:1.4; letter-spacing:-0.36px; }}
+  @media print {{ body {{ background:#fff; padding:0; }} .page-sheet {{ border:none; margin:0; width:297mm; height:210mm; }} }}
 </style>
 </head>
 <body>
   <div class="page-sheet">
     <div class="cover-title">{html.escape(title_txt)}</div>
-    <div class="toc-box">
-      <div class="toc-title">목 &nbsp;차</div>
-      {toc_html}
-    </div>
+    <table class="toc-tbl">
+      <tr>
+        <td style="width:25.97mm; border:none;"></td>
+        <td colspan="2" class="toc-hdr">목 &nbsp;차</td>
+        <td style="width:25.97mm; border:none;"></td>
+      </tr>
+      <tr>
+        <td colspan="2" style="width:60.92mm; border-right:none; text-align:center;">{toc_left_html}</td>
+        <td colspan="2" style="width:46.94mm; border-left:none; text-align:center;">{toc_right_html}</td>
+      </tr>
+    </table>
     <div class="cover-date">{html.escape(date_txt)}</div>
   </div>
 
   <div class="page-sheet">
-    <div class="dept-bar"><span class="dept-pill">{html.escape(dept_txt)}</span></div>
+    <table class="dept-tbl">
+      <tr><td>{html.escape(dept_txt)}</td></tr>
+    </table>
     <div class="sec-hdr">□ 주요 현안 사항</div>
     <table class="mtg-tbl">
       <thead>
         <tr>
-          <th style="width:50%;">실시사항 ({html.escape(done_period)})</th>
-          <th style="width:50%;">예정사항 ({html.escape(plan_period)})</th>
+          <th style="width:135.72mm;">실시사항 ({html.escape(done_period)})</th>
+          <th style="width:129.73mm;">예정사항 ({html.escape(plan_period)})</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td>{_fmt_lines_html(done_text)}</td>
-          <td>{_fmt_lines_html(plan_text)}</td>
+          <td style="width:135.72mm;">{_fmt_lines_html(done_text)}</td>
+          <td style="width:129.73mm;">{_fmt_lines_html(plan_text)}</td>
         </tr>
       </tbody>
     </table>
@@ -3582,11 +3593,116 @@ def parse_uploaded_meeting_template(uploaded_file):
         "line_count": len(extracted_lines),
     }
 
+def _inject_meeting_styles_into_header_xml(hdr_xml):
+    """[단월] - 11월 월간추진회의.hwp 원본과 동일한 글자크기(12pt/15pt/18pt/19pt/24pt/42pt), 자간(-3%), 줄간격(140%), 음영/테두리를 header.xml에 주입"""
+    # 1. Custom borderFills (id=101: 헤더 연회색 음영+실선, id=102: 본문 실선, id=103: 부서 상하 굵은선, id=104: 투명테두리)
+    extra_bfs = (
+        '<hh:borderFill id="101" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0">'
+        '<hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>'
+        '<hh:leftBorder type="SOLID" width="0.12 mm" color="#000000"/><hh:rightBorder type="SOLID" width="0.12 mm" color="#000000"/>'
+        '<hh:topBorder type="SOLID" width="0.12 mm" color="#000000"/><hh:bottomBorder type="SOLID" width="0.12 mm" color="#000000"/>'
+        '<hc:fillBrush><hc:winBrush faceColor="#ECEFF3" hatchColor="#000000" alpha="0"/></hc:fillBrush></hh:borderFill>'
+        '<hh:borderFill id="102" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0">'
+        '<hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>'
+        '<hh:leftBorder type="SOLID" width="0.12 mm" color="#000000"/><hh:rightBorder type="SOLID" width="0.12 mm" color="#000000"/>'
+        '<hh:topBorder type="SOLID" width="0.12 mm" color="#000000"/><hh:bottomBorder type="SOLID" width="0.12 mm" color="#000000"/>'
+        '</hh:borderFill>'
+        '<hh:borderFill id="103" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0">'
+        '<hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>'
+        '<hh:leftBorder type="NONE" width="0.1 mm" color="#000000"/><hh:rightBorder type="NONE" width="0.1 mm" color="#000000"/>'
+        '<hh:topBorder type="SOLID" width="0.5 mm" color="#000000"/><hh:bottomBorder type="SOLID" width="0.5 mm" color="#000000"/>'
+        '</hh:borderFill>'
+        '<hh:borderFill id="104" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0">'
+        '<hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>'
+        '<hh:leftBorder type="NONE" width="0.1 mm" color="#000000"/><hh:rightBorder type="NONE" width="0.1 mm" color="#000000"/>'
+        '<hh:topBorder type="NONE" width="0.1 mm" color="#000000"/><hh:bottomBorder type="NONE" width="0.1 mm" color="#000000"/>'
+        '</hh:borderFill>'
+    )
+    if 'id="101"' not in hdr_xml and '</hh:borderFills>' in hdr_xml:
+        hdr_xml = hdr_xml.replace('</hh:borderFills>', extra_bfs + '</hh:borderFills>', 1)
+        hdr_xml = re.sub(r'(<hh:borderFills[^>]*itemCnt=")(\d+)(")', lambda m: f"{m.group(1)}{int(m.group(2))+4}{m.group(3)}", hdr_xml, count=1)
+
+    # 2. Custom charPrs (맑은 고딕 hangul=5):
+    # id=101: 표지 제목 42pt bold (height=4200)
+    # id=102: 목차 헤더 19pt bold underline (height=1900)
+    # id=103: 목차 본문 16pt (height=1600)
+    # id=104: 표지 일자 24pt bold (height=2400)
+    # id=105: 부서 헤더 18pt bold (height=1800)
+    # id=106: □ 주요 현안 사항 15pt bold (height=1500)
+    # id=107: 표 헤더 (실시사항/예정사항) 12pt bold ratio=97% (height=1200)
+    # id=108: 표 본문 12pt regular ratio=97% spacing=-3% (height=1200)
+    def _mk_cp(cid, h_val, bold=False, ratio=100, sp=0, underline=False):
+        b_tag = "<hh:bold/>" if bold else ""
+        u_tag = '<hh:underline type="BOTTOM" shape="SOLID" color="#000000"/>' if underline else '<hh:underline type="NONE" shape="SOLID" color="#000000"/>'
+        return (
+            f'<hh:charPr id="{cid}" height="{h_val}" textColor="#000000" shadeColor="none" useFontSpace="0" useKerning="0" symMark="NONE" borderFillIDRef="2">'
+            f'<hh:fontRef hangul="5" latin="5" hanja="5" japanese="5" other="5" symbol="5" user="5"/>'
+            f'<hh:ratio hangul="{ratio}" latin="{ratio}" hanja="{ratio}" japanese="{ratio}" other="{ratio}" symbol="{ratio}" user="{ratio}"/>'
+            f'<hh:spacing hangul="{sp}" latin="{sp}" hanja="{sp}" japanese="{sp}" other="{sp}" symbol="{sp}" user="{sp}"/>'
+            f'<hh:relSz hangul="100" latin="100" hanja="100" japanese="100" other="100" symbol="100" user="100"/>'
+            f'<hh:offset hangul="0" latin="0" hanja="0" japanese="0" other="0" symbol="0" user="0"/>'
+            f'{b_tag}{u_tag}'
+            f'<hh:strikeout shape="NONE" color="#000000"/><hh:outline type="NONE"/><hh:shadow type="NONE" color="#C0C0C0" offsetX="10" offsetY="10"/>'
+            f'</hh:charPr>'
+        )
+
+    extra_cps = (
+        _mk_cp(101, 4200, bold=True)
+        + _mk_cp(102, 1900, bold=True, underline=True)
+        + _mk_cp(103, 1600, bold=False)
+        + _mk_cp(104, 2400, bold=True)
+        + _mk_cp(105, 1800, bold=True)
+        + _mk_cp(106, 1500, bold=True)
+        + _mk_cp(107, 1200, bold=True, ratio=97, sp=0)
+        + _mk_cp(108, 1200, bold=False, ratio=97, sp=-3)
+    )
+    if 'id="101"' not in hdr_xml or '<hh:charPr id="101"' not in hdr_xml:
+        if '</hh:charProperties>' in hdr_xml:
+            hdr_xml = hdr_xml.replace('</hh:charProperties>', extra_cps + '</hh:charProperties>', 1)
+            hdr_xml = re.sub(r'(<hh:charProperties[^>]*itemCnt=")(\d+)(")', lambda m: f"{m.group(1)}{int(m.group(2))+8}{m.group(3)}", hdr_xml, count=1)
+
+    # 3. Custom paraPrs:
+    # id=101: 표 본문 (JUSTIFY, lineSpacing 140%)
+    # id=102: 표 헤더 / 부서 헤더 (CENTER, lineSpacing 100%)
+    # id=103: 표지 제목 / 일자 (CENTER, lineSpacing 160%)
+    # id=104: □ 주요 현안 사항 (LEFT, lineSpacing 160%, next=1200)
+    def _mk_pp(pid, horiz, vert, lsp_val, prev_v=0, next_v=0):
+        return (
+            f'<hh:paraPr id="{pid}" tabPrIDRef="0" condense="0" fontLineHeight="0" snapToGrid="1" suppressLineNumbers="0" checked="0">'
+            f'<hh:align horizontal="{horiz}" vertical="{vert}"/>'
+            f'<hh:heading type="NONE" idRef="0" level="0"/>'
+            f'<hh:breakSetting breakLatinWord="KEEP_WORD" breakNonLatinWord="KEEP_WORD" widowOrphan="0" keepWithNext="0" keepLines="0" pageBreakBefore="0" lineWrap="BREAK"/>'
+            f'<hh:autoSpacing eAsianEng="0" eAsianNum="0"/>'
+            f'<hh:margin><hc:intent value="0" unit="HWPUNIT"/><hc:left value="0" unit="HWPUNIT"/><hc:right value="0" unit="HWPUNIT"/><hc:prev value="{prev_v}" unit="HWPUNIT"/><hc:next value="{next_v}" unit="HWPUNIT"/></hh:margin>'
+            f'<hh:lineSpacing type="PERCENT" value="{lsp_val}" unit="HWPUNIT"/>'
+            f'<hh:border borderFillIDRef="2" offsetLeft="0" offsetRight="0" offsetTop="0" offsetBottom="0" connect="0" ignoreMargin="0"/>'
+            f'</hh:paraPr>'
+        )
+
+    extra_pps = (
+        _mk_pp(101, "JUSTIFY", "BASELINE", 140, 0, 0)
+        + _mk_pp(102, "CENTER", "CENTER", 100, 0, 0)
+        + _mk_pp(103, "CENTER", "BASELINE", 160, 1000, 0)
+        + _mk_pp(104, "LEFT", "BASELINE", 160, 0, 1200)
+    )
+    if '<hh:paraPr id="101"' not in hdr_xml and '</hh:paraProperties>' in hdr_xml:
+        hdr_xml = hdr_xml.replace('</hh:paraProperties>', extra_pps + '</hh:paraProperties>', 1)
+        hdr_xml = re.sub(r'(<hh:paraProperties[^>]*itemCnt=")(\d+)(")', lambda m: f"{m.group(1)}{int(m.group(2))+4}{m.group(3)}", hdr_xml, count=1)
+
+    return hdr_xml
+
 def _build_owpml_table_xml(headers, left_lines, right_lines):
+    """[단월] - 11월 월간추진회의.hwp 실측 규격 그대로:
+       - 전체 표 너비: 75,244 HWPUNIT (265.44mm)
+       - 1열(실시사항) 너비: 38,471 (135.72mm), 2열(예정사항) 너비: 36,773 (129.73mm)
+       - 1행(헤더) 높이: 2,096 (7.39mm), 2행(본문) 높이: 16,567 (58.44mm)
+       - 헤더: 12pt 맑은 고딕 Bold (charPr 107), 연회색 음영 (borderFill 101)
+       - 본문: 12pt 맑은 고딕 Regular, 장평 97%, 자간 -3% (charPr 108), 줄간격 140% (paraPr 101), 셀 여백 좌우 510 / 상 566 / 하 141
+    """
     def _cell_paras(lines_list, is_hdr=False):
         ps = []
-        para_id = "16" if is_hdr else "17"
-        char_id = "31" if is_hdr else "59"
+        para_id = "102" if is_hdr else "101"
+        char_id = "107" if is_hdr else "108"
         if not lines_list:
             lines_list = [""]
         for ln in lines_list:
@@ -3605,42 +3721,42 @@ def _build_owpml_table_xml(headers, left_lines, right_lines):
 
     hdr_row = (
         '<hp:tr>'
-        f'<hp:tc name="" header="1" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
+        '<hp:tc name="" header="1" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="101">'
         f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_paras([headers[0]], True)}</hp:subList>'
-        '<hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="33000" height="3400"/><hp:cellMar left="450" right="450" top="250" bottom="250"/>'
+        '<hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="38471" height="2096"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/>'
         '</hp:tc>'
-        f'<hp:tc name="" header="1" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
+        '<hp:tc name="" header="1" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="101">'
         f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_paras([headers[1]], True)}</hp:subList>'
-        '<hp:cellAddr colAddr="1" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="33000" height="3400"/><hp:cellMar left="450" right="450" top="250" bottom="250"/>'
+        '<hp:cellAddr colAddr="1" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="36773" height="2096"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/>'
         '</hp:tc>'
         '</hp:tr>'
     )
     body_row = (
         '<hp:tr>'
-        f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
+        '<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="102">'
         f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="TOP" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_paras(left_lines, False)}</hp:subList>'
-        '<hp:cellAddr colAddr="0" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="33000" height="38000"/><hp:cellMar left="550" right="550" top="450" bottom="450"/>'
+        '<hp:cellAddr colAddr="0" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="38471" height="16567"/><hp:cellMargin left="510" right="510" top="566" bottom="141"/>'
         '</hp:tc>'
-        f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
+        '<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="102">'
         f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="TOP" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_paras(right_lines, False)}</hp:subList>'
-        '<hp:cellAddr colAddr="1" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="33000" height="38000"/><hp:cellMar left="550" right="550" top="450" bottom="450"/>'
+        '<hp:cellAddr colAddr="1" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="36773" height="16567"/><hp:cellMargin left="510" right="510" top="566" bottom="141"/>'
         '</hp:tc>'
         '</hp:tr>'
     )
     return (
-        '<hp:p id="2147483648" paraPrIDRef="17" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">'
-        '<hp:run charPrIDRef="59">'
-        '<hp:tbl id="2001" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="1" rowCnt="2" colCnt="2" cellSpacing="0" borderFillIDRef="3" noAdjust="0">'
-        '<hp:sz width="66000" widthRelTo="ABSOLUTE" height="41400" heightRelTo="ABSOLUTE"/>'
-        '<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>'
-        '<hp:outMargin left="0" right="0" top="200" bottom="200"/><hp:inMargin left="0" right="0" top="0" bottom="0"/>'
+        '<hp:p id="2147483648" paraPrIDRef="104" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">'
+        '<hp:run charPrIDRef="106">'
+        '<hp:tbl id="2001" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="1" rowCnt="2" colCnt="2" cellSpacing="0" borderFillIDRef="102" noAdjust="0">'
+        '<hp:sz width="75244" widthRelTo="ABSOLUTE" height="18663" heightRelTo="ABSOLUTE" protect="0"/>'
+        '<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>'
+        '<hp:outMargin left="141" right="141" top="141" bottom="141"/><hp:inMargin left="510" right="510" top="141" bottom="141"/>'
         + hdr_row + body_row +
         '</hp:tbl></hp:run></hp:p>'
     )
 
 def generate_meeting_doc_hwpx(year, month, title_txt, date_txt, dept_txt, done_period, plan_period, done_text, plan_text):
-    done_lines = [ln.strip() for ln in str(done_text or "").splitlines() if ln.strip()]
-    plan_lines = [ln.strip() for ln in str(plan_text or "").splitlines() if ln.strip()]
+    done_lines = [ln.rstrip() for ln in str(done_text or "").splitlines() if ln.strip()]
+    plan_lines = [ln.rstrip() for ln in str(plan_text or "").splitlines() if ln.strip()]
     base_bytes = _get_base_hwpx_template_bytes(None, month)
     out_buf = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(base_bytes), "r") as in_zip, zipfile.ZipFile(out_buf, "w") as out_zip:
@@ -3650,29 +3766,96 @@ def generate_meeting_doc_hwpx(year, month, title_txt, date_txt, dept_txt, done_p
             if item.filename == "mimetype":
                 continue
             data = in_zip.read(item.filename)
-            if item.filename == "Contents/section0.xml":
+            if item.filename == "Contents/header.xml":
                 txt = data.decode("utf-8", errors="ignore")
-                txt = txt.replace("공공하수처리시설 대행사업", _escape_hwp_xml(f"{title_txt} ({year}년 {month}월)"))
+                txt = _inject_meeting_styles_into_header_xml(txt)
                 data = txt.encode("utf-8")
-            elif item.filename == "Contents/section1.xml":
+            elif item.filename == "Contents/section0.xml":
+                # A4 가로(297mm x 210mm, 여백 좌우 15mm, 상하 5mm, 머리말/꼬리말 10mm) 표지 구성
                 txt = data.decode("utf-8", errors="ignore")
                 sec_open_m = re.search(r"<\?xml[^>]*>\s*<hs:sec\b[^>]*>", txt, re.DOTALL)
                 sec_open = sec_open_m.group(0) if sec_open_m else '<hs:sec xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section">'
                 sec_pr_m = re.search(r"<hp:secPr\b.*?</hp:secPr>", txt, re.DOTALL)
                 col_pr_m = re.search(r"<hp:colPr\b[^>]*/>", txt, re.DOTALL)
                 sec_pr_xml = sec_pr_m.group(0) if sec_pr_m else ""
+                if sec_pr_xml:
+                    sec_pr_xml = re.sub(
+                        r"<hp:pagePr\b.*?</hp:pagePr>",
+                        '<hp:pagePr landscape="WIDELY" width="59528" height="84186" gutterType="LEFT_ONLY"><hp:margin header="2834" footer="2834" gutter="0" left="4251" right="4251" top="1417" bottom="1417"/></hp:pagePr>',
+                        sec_pr_xml,
+                        flags=re.DOTALL,
+                    )
                 col_pr_xml = col_pr_m.group(0) if col_pr_m else ""
-                first_p = f'<hp:p id="0" paraPrIDRef="3" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="25">{sec_pr_xml}<hp:ctrl>{col_pr_xml}</hp:ctrl></hp:run></hp:p>'
-                header_ps = (
-                    f'<hp:p id="0" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="31"><hp:t>{_escape_hwp_xml(dept_txt)}</hp:t></hp:run></hp:p>'
-                    f'<hp:p id="0" paraPrIDRef="17" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="31"><hp:t>□ 주요 현안 사항</hp:t></hp:run></hp:p>'
+                first_p = f'<hp:p id="0" paraPrIDRef="103" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="101">{sec_pr_xml}<hp:ctrl>{col_pr_xml}</hp:ctrl></hp:run></hp:p>'
+
+                toc_left = ["1.   감사정보팀   ", "2.   재난안전팀  ", "3.   전략기획팀", "4.   경영지원팀", "5.   재무회계팀", "6. 전략사업TF팀", "7. 시설사업본부", "8. 환경사업본부"]
+                toc_right = ["··············  "] * 8
+                toc_l_ps = "".join([f'<hp:p id="2147483648" paraPrIDRef="103" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="103"><hp:t>{x}</hp:t></hp:run></hp:p>' for x in toc_left])
+                toc_r_ps = "".join([f'<hp:p id="2147483648" paraPrIDRef="102" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="103"><hp:t>{x}</hp:t></hp:run></hp:p>' for x in toc_right])
+
+                toc_tbl = (
+                    '<hp:p id="2147483648" paraPrIDRef="103" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">'
+                    '<hp:run charPrIDRef="103">'
+                    '<hp:tbl id="1998" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="0" rowCnt="2" colCnt="4" cellSpacing="0" borderFillIDRef="102" noAdjust="0">'
+                    '<hp:sz width="30576" widthRelTo="ABSOLUTE" height="22002" heightRelTo="ABSOLUTE" protect="0"/>'
+                    '<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>'
+                    '<hp:outMargin left="283" right="283" top="283" bottom="283"/><hp:inMargin left="510" right="510" top="141" bottom="141"/>'
+                    '<hp:tr>'
+                    '<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="104"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0"><hp:p id="2147483648" paraPrIDRef="102" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="103"/></hp:p></hp:subList><hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="7362" height="2281"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/></hp:tc>'
+                    '<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="102"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0"><hp:p id="2147483648" paraPrIDRef="102" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="102"><hp:t>목 차</hp:t></hp:run></hp:p></hp:subList><hp:cellAddr colAddr="1" rowAddr="0"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="15852" height="2281"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/></hp:tc>'
+                    '<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="104"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0"><hp:p id="2147483648" paraPrIDRef="102" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="103"/></hp:p></hp:subList><hp:cellAddr colAddr="3" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="7362" height="2281"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/></hp:tc>'
+                    '</hp:tr>'
+                    '<hp:tr>'
+                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="102"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{toc_l_ps}</hp:subList><hp:cellAddr colAddr="0" rowAddr="1"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="17269" height="18940"/><hp:cellMargin left="510" right="510" top="566" bottom="141"/></hp:tc>'
+                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="102"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{toc_r_ps}</hp:subList><hp:cellAddr colAddr="2" rowAddr="1"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="13307" height="18940"/><hp:cellMargin left="510" right="510" top="566" bottom="141"/></hp:tc>'
+                    '</hp:tr>'
+                    '</hp:tbl></hp:run></hp:p>'
                 )
+
+                cover_ps = (
+                    f'<hp:p id="2147483648" paraPrIDRef="103" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="101"><hp:t>{_escape_hwp_xml(title_txt)}</hp:t></hp:run></hp:p>'
+                    + toc_tbl +
+                    f'<hp:p id="2147483648" paraPrIDRef="103" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="104"><hp:t>{_escape_hwp_xml(date_txt)}</hp:t></hp:run></hp:p>'
+                )
+                txt = f"{sec_open}{first_p}{cover_ps}</hs:sec>"
+                data = txt.encode("utf-8")
+            elif item.filename == "Contents/section1.xml":
+                # 2페이지: 환경사업본부-환경2팀 박스(94.15mm x 9.52mm) + □ 주요 현안 사항(15pt Bold) + 2x2 표(265.44mm)
+                txt = data.decode("utf-8", errors="ignore")
+                sec_open_m = re.search(r"<\?xml[^>]*>\s*<hs:sec\b[^>]*>", txt, re.DOTALL)
+                sec_open = sec_open_m.group(0) if sec_open_m else '<hs:sec xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section">'
+                sec_pr_m = re.search(r"<hp:secPr\b.*?</hp:secPr>", txt, re.DOTALL)
+                col_pr_m = re.search(r"<hp:colPr\b[^>]*/>", txt, re.DOTALL)
+                sec_pr_xml = sec_pr_m.group(0) if sec_pr_m else ""
+                if sec_pr_xml:
+                    sec_pr_xml = re.sub(
+                        r"<hp:pagePr\b.*?</hp:pagePr>",
+                        '<hp:pagePr landscape="WIDELY" width="59528" height="84186" gutterType="LEFT_ONLY"><hp:margin header="2834" footer="2834" gutter="0" left="4251" right="4251" top="1417" bottom="1417"/></hp:pagePr>',
+                        sec_pr_xml,
+                        flags=re.DOTALL,
+                    )
+                col_pr_xml = col_pr_m.group(0) if col_pr_m else ""
+                first_p = f'<hp:p id="0" paraPrIDRef="102" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="105">{sec_pr_xml}<hp:ctrl>{col_pr_xml}</hp:ctrl></hp:run></hp:p>'
+
+                dept_tbl = (
+                    '<hp:p id="2147483648" paraPrIDRef="102" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">'
+                    '<hp:run charPrIDRef="105">'
+                    '<hp:tbl id="1999" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="0" rowCnt="1" colCnt="1" cellSpacing="0" borderFillIDRef="103" noAdjust="0">'
+                    '<hp:sz width="26688" widthRelTo="ABSOLUTE" height="2700" heightRelTo="ABSOLUTE" protect="0"/>'
+                    '<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>'
+                    '<hp:outMargin left="283" right="283" top="283" bottom="283"/><hp:inMargin left="510" right="510" top="141" bottom="141"/>'
+                    '<hp:tr><hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="103">'
+                    f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0"><hp:p id="2147483648" paraPrIDRef="102" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="105"><hp:t>{_escape_hwp_xml(dept_txt)}</hp:t></hp:run></hp:p></hp:subList>'
+                    '<hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="26688" height="2700"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/>'
+                    '</hp:tc></hp:tr></hp:tbl></hp:run></hp:p>'
+                )
+                sec_hdr_p = f'<hp:p id="2147483648" paraPrIDRef="104" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="106"><hp:t>□ 주요 현안 사항</hp:t></hp:run></hp:p>'
                 tbl_xml = _build_owpml_table_xml(
                     [f"실시사항 ({done_period})", f"예정사항 ({plan_period})"],
                     done_lines,
                     plan_lines,
                 )
-                txt = f"{sec_open}{first_p}{header_ps}{tbl_xml}</hs:sec>"
+                txt = f"{sec_open}{first_p}{dept_tbl}{sec_hdr_p}{tbl_xml}</hs:sec>"
                 data = txt.encode("utf-8")
             elif item.filename in ["Contents/section2.xml", "Contents/section3.xml"]:
                 txt = data.decode("utf-8", errors="ignore")
