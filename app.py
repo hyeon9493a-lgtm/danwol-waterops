@@ -3582,22 +3582,111 @@ def parse_uploaded_meeting_template(uploaded_file):
         "line_count": len(extracted_lines),
     }
 
+def _build_owpml_table_xml(headers, left_lines, right_lines):
+    def _cell_paras(lines_list, is_hdr=False):
+        ps = []
+        para_id = "16" if is_hdr else "17"
+        char_id = "31" if is_hdr else "59"
+        if not lines_list:
+            lines_list = [""]
+        for ln in lines_list:
+            esc = _escape_hwp_xml(ln)
+            if esc:
+                ps.append(
+                    f'<hp:p id="2147483648" paraPrIDRef="{para_id}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">'
+                    f'<hp:run charPrIDRef="{char_id}"><hp:t>{esc}</hp:t></hp:run></hp:p>'
+                )
+            else:
+                ps.append(
+                    f'<hp:p id="2147483648" paraPrIDRef="{para_id}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">'
+                    f'<hp:run charPrIDRef="{char_id}"/></hp:p>'
+                )
+        return "".join(ps)
+
+    hdr_row = (
+        '<hp:tr>'
+        f'<hp:tc name="" header="1" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
+        f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_paras([headers[0]], True)}</hp:subList>'
+        '<hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="33000" height="3200"/><hp:cellMar left="400" right="400" top="200" bottom="200"/>'
+        '</hp:tc>'
+        f'<hp:tc name="" header="1" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
+        f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_paras([headers[1]], True)}</hp:subList>'
+        '<hp:cellAddr colAddr="1" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="33000" height="3200"/><hp:cellMar left="400" right="400" top="200" bottom="200"/>'
+        '</hp:tc>'
+        '</hp:tr>'
+    )
+    body_row = (
+        '<hp:tr>'
+        f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
+        f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="TOP" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_paras(left_lines, False)}</hp:subList>'
+        '<hp:cellAddr colAddr="0" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="33000" height="36000"/><hp:cellMar left="500" right="500" top="400" bottom="400"/>'
+        '</hp:tc>'
+        f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
+        f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="TOP" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_paras(right_lines, False)}</hp:subList>'
+        '<hp:cellAddr colAddr="1" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="33000" height="36000"/><hp:cellMar left="500" right="500" top="400" bottom="400"/>'
+        '</hp:tc>'
+        '</hp:tr>'
+    )
+    return (
+        '<hp:p id="2147483648" paraPrIDRef="17" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">'
+        '<hp:run charPrIDRef="59">'
+        '<hp:tbl id="2001" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="1" rowCnt="2" colCnt="2" cellSpacing="0" borderFillIDRef="3" noAdjust="0">'
+        '<hp:sz width="66000" widthRelTo="ABSOLUTE" height="39200" heightRelTo="ABSOLUTE"/>'
+        '<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>'
+        '<hp:outMargin left="0" right="0" top="200" bottom="200"/><hp:inMargin left="0" right="0" top="0" bottom="0"/>'
+        + hdr_row + body_row +
+        '</hp:tbl></hp:run></hp:p>'
+    )
+
 def generate_meeting_doc_hwpx(year, month, title_txt, date_txt, dept_txt, done_period, plan_period, done_text, plan_text):
-    lines = [
-        f"{title_txt} ({year}년 {month}월)",
-        f"일시: {date_txt}",
-        "목차: 1.감사정보팀 2.재난안전팀 3.전략기획팀 4.경영지원팀 5.재무회계팀 6.전략사업TF팀 7.시설사업본부 8.환경사업본부",
-        f"[{dept_txt}] □ 주요 현안 사항",
-        f"■ 실시사항 ({done_period})",
-    ]
-    for ln in str(done_text or "").splitlines():
-        if ln.strip():
-            lines.append(ln.strip())
-    lines.append(f"■ 예정사항 ({plan_period})")
-    for ln in str(plan_text or "").splitlines():
-        if ln.strip():
-            lines.append(ln.strip())
-    return _build_valid_owpml_hwpx_bytes(f"{title_txt} ({year}년 {month}월)", lines)
+    done_lines = [ln.strip() for ln in str(done_text or "").splitlines() if ln.strip()]
+    plan_lines = [ln.strip() for ln in str(plan_text or "").splitlines() if ln.strip()]
+    base_bytes = _get_base_hwpx_template_bytes(None, month)
+    out_buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(base_bytes), "r") as in_zip, zipfile.ZipFile(out_buf, "w") as out_zip:
+        if "mimetype" in in_zip.namelist():
+            out_zip.writestr("mimetype", in_zip.read("mimetype"), compress_type=zipfile.ZIP_STORED)
+        for item in in_zip.infolist():
+            if item.filename == "mimetype":
+                continue
+            data = in_zip.read(item.filename)
+            if item.filename == "Contents/section0.xml":
+                txt = data.decode("utf-8", errors="ignore")
+                txt = txt.replace("공공하수처리시설 대행사업", _escape_hwp_xml(f"{title_txt} ({year}년 {month}월)"))
+                data = txt.encode("utf-8")
+            elif item.filename == "Contents/section1.xml":
+                txt = data.decode("utf-8", errors="ignore")
+                sec_open_m = re.search(r"<\?xml[^>]*>\s*<hs:sec\b[^>]*>", txt, re.DOTALL)
+                sec_open = sec_open_m.group(0) if sec_open_m else '<hs:sec xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section">'
+                sec_pr_m = re.search(r"<hp:secPr\b.*?</hp:secPr>", txt, re.DOTALL)
+                col_pr_m = re.search(r"<hp:colPr\b[^>]*/>", txt, re.DOTALL)
+                sec_pr_xml = sec_pr_m.group(0) if sec_pr_m else ""
+                col_pr_xml = col_pr_m.group(0) if col_pr_m else ""
+                first_p = f'<hp:p id="0" paraPrIDRef="3" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="25">{sec_pr_xml}<hp:ctrl>{col_pr_xml}</hp:ctrl></hp:run></hp:p>'
+                header_ps = (
+                    f'<hp:p id="0" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="31"><hp:t>{_escape_hwp_xml(dept_txt)}</hp:t></hp:run></hp:p>'
+                    f'<hp:p id="0" paraPrIDRef="17" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="31"><hp:t>□ 주요 현안 사항 ({_escape_hwp_xml(date_txt)})</hp:t></hp:run></hp:p>'
+                )
+                tbl_xml = _build_owpml_table_xml(
+                    [f"실시사항 ({done_period})", f"예정사항 ({plan_period})"],
+                    done_lines,
+                    plan_lines,
+                )
+                txt = f"{sec_open}{first_p}{header_ps}{tbl_xml}</hs:sec>"
+                data = txt.encode("utf-8")
+            elif item.filename in ["Contents/section2.xml", "Contents/section3.xml"]:
+                txt = data.decode("utf-8", errors="ignore")
+                sec_open_m = re.search(r"<\?xml[^>]*>\s*<hs:sec\b[^>]*>", txt, re.DOTALL)
+                sec_open = sec_open_m.group(0) if sec_open_m else '<hs:sec xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section">'
+                sec_pr_m = re.search(r"<hp:secPr\b.*?</hp:secPr>", txt, re.DOTALL)
+                col_pr_m = re.search(r"<hp:colPr\b[^>]*/>", txt, re.DOTALL)
+                sec_pr_xml = sec_pr_m.group(0) if sec_pr_m else ""
+                col_pr_xml = col_pr_m.group(0) if col_pr_m else ""
+                first_p = f'<hp:p id="0" paraPrIDRef="3" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="25">{sec_pr_xml}<hp:ctrl>{col_pr_xml}</hp:ctrl></hp:run></hp:p>'
+                txt = f"{sec_open}{first_p}</hs:sec>"
+                data = txt.encode("utf-8")
+            out_zip.writestr(item.filename, data, compress_type=item.compress_type)
+    return out_buf.getvalue()
 
 def generate_hwpx_monthly_report(
     sel_month,
