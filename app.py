@@ -2457,7 +2457,7 @@ def trigger_auto_backup(reason="데이터 저장/등록"):
             CHEMICAL_INVENTORY_DB, CHEMICAL_INSPECTION_DB, KHAS_PURCHASE_MASTER_DB,
             KHAS_USAGE_MASTER_DB, TBM_LEARN_DB, KB_PERSIST_DB,
             "danwol_patrol_checklist_master.csv", "danwol_equip_failure_master.csv",
-            "danwol_pm_schedule_master.csv", "danwol_field_report_learned_master.csv",
+            "danwol_pm_schedule_master.csv", "danwol_field_report_learned_master.csv", MEETING_DOCS_DB,
             AUTH_DB_FILE, SYSTEM_CONFIG_FILE, AUDIT_LOG_FILE
         }
         with zipfile.ZipFile(snap_zip, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -3313,6 +3313,144 @@ def generate_html_to_pdf_bytes(html_str):
         return HTML(string=html_str).write_pdf()
     except Exception:
         return html_str.encode('utf-8')
+
+MEETING_DOCS_DB = "danwol_monthly_meeting_docs.json"
+MEETING_DOCS_BACKUP = os.path.join(AUTO_BACKUP_DIR, MEETING_DOCS_DB)
+
+def load_meeting_docs_store():
+    for cand in [MEETING_DOCS_DB, MEETING_DOCS_BACKUP]:
+        if os.path.exists(cand):
+            try:
+                with open(cand, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+            except Exception:
+                pass
+    return {}
+
+def save_meeting_doc_record(year, month, payload_dict):
+    store = load_meeting_docs_store()
+    key = f"{int(year):04d}-{int(month):02d}"
+    store[key] = {
+        "year": int(year),
+        "month": int(month),
+        "title": payload_dict.get("title", "월간추진회의 보고자료"),
+        "date_text": payload_dict.get("date_text", f"{int(year):04d}. {int(month):02d}. 26."),
+        "dept_header": payload_dict.get("dept_header", "환경사업본부-환경2팀"),
+        "period_done": payload_dict.get("period_done", ""),
+        "period_plan": payload_dict.get("period_plan", ""),
+        "done_items": payload_dict.get("done_items", ""),
+        "plan_items": payload_dict.get("plan_items", ""),
+        "saved_at": datetime.datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    for target_p in [MEETING_DOCS_DB, MEETING_DOCS_BACKUP]:
+        try:
+            os.makedirs(os.path.dirname(target_p) or ".", exist_ok=True)
+            with open(target_p, "w", encoding="utf-8") as f:
+                json.dump(store, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+    trigger_auto_backup(f"월간추진회의자료 영구저장 ({key})")
+    return store
+
+def build_meeting_doc_html(year, month, title_txt, date_txt, dept_txt, done_period, plan_period, done_text, plan_text):
+    def _fmt_lines_html(raw_t):
+        out_l = []
+        for raw_ln in str(raw_t or "").splitlines():
+            s = raw_ln.strip()
+            if not s:
+                continue
+            if not s.startswith(("○", "●", "-", "·")):
+                s = "○ " + s
+            out_l.append(f"<div style='margin-bottom:7px; line-height:1.55; word-break:keep-all;'>{html.escape(s)}</div>")
+        return "".join(out_l) if out_l else "<div style='color:#64748b;'>해당 내역 없음</div>"
+
+    toc_items = [
+        "1. &nbsp;감사정보팀 &nbsp;............",
+        "2. &nbsp;재난안전팀 &nbsp;............",
+        "3. &nbsp;전략기획팀 &nbsp;............",
+        "4. &nbsp;경영지원팀 &nbsp;............",
+        "5. &nbsp;재무회계팀 &nbsp;............",
+        "6. &nbsp;전략사업TF팀 &nbsp;........",
+        "7. &nbsp;시설사업본부 &nbsp;........",
+        "8. &nbsp;환경사업본부 &nbsp;........",
+    ]
+    toc_html = "".join([f"<div style='font-size:17px; font-weight:600; margin:7px 0; text-align:left;'>{it}</div>" for it in toc_items])
+
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+  @page {{ size: A4 landscape; margin: 12mm; }}
+  body {{ font-family: "Malgun Gothic", "맑은 고딕", sans-serif; color:#000; background:#e2e8f0; margin:0; padding:12px; }}
+  .page-sheet {{
+      width: 100%; max-width: 1020px; min-height: 620px; margin: 0 auto 18px auto;
+      background: #fff; border: 1px solid #cbd5e1; padding: 38px 46px; box-sizing: border-box;
+      position: relative; page-break-after: always;
+  }}
+  .page-sheet:last-child {{ page-break-after: auto; }}
+  .cover-title {{ text-align:center; font-size:38px; font-weight:900; letter-spacing:3px; margin:26px 0 32px 0; }}
+  .toc-box {{ width:390px; margin:0 auto 38px auto; border:1.4px solid #000; padding:18px 34px; text-align:center; }}
+  .toc-title {{ font-size:21px; font-weight:800; text-decoration:underline; margin-bottom:12px; }}
+  .cover-date {{ text-align:center; font-size:28px; font-weight:900; letter-spacing:2px; margin-top:24px; }}
+  .dept-bar {{ text-align:center; margin-bottom:22px; }}
+  .dept-pill {{ display:inline-block; font-size:22px; font-weight:900; border-top:2.5px solid #000; border-bottom:2.5px solid #000; padding:5px 34px; }}
+  .sec-hdr {{ font-size:19px; font-weight:900; margin:0 0 12px 0; }}
+  table.mtg-tbl {{ width:100%; border-collapse:collapse; table-layout:fixed; font-size:14.5px; }}
+  table.mtg-tbl th {{ border:1.4px solid #000; background:#eceff3; font-weight:800; padding:9px 10px; text-align:center; }}
+  table.mtg-tbl td {{ border:1.4px solid #000; padding:14px 16px; vertical-align:top; min-height:360px; }}
+  @media print {{ body {{ background:#fff; padding:0; }} .page-sheet {{ border:none; margin:0; padding:10mm; }} }}
+</style>
+</head>
+<body>
+  <div class="page-sheet">
+    <div class="cover-title">{html.escape(title_txt)}</div>
+    <div class="toc-box">
+      <div class="toc-title">목 &nbsp;차</div>
+      {toc_html}
+    </div>
+    <div class="cover-date">{html.escape(date_txt)}</div>
+  </div>
+
+  <div class="page-sheet">
+    <div class="dept-bar"><span class="dept-pill">{html.escape(dept_txt)}</span></div>
+    <div class="sec-hdr">□ 주요 현안 사항</div>
+    <table class="mtg-tbl">
+      <thead>
+        <tr>
+          <th style="width:50%;">실시사항 ({html.escape(done_period)})</th>
+          <th style="width:50%;">예정사항 ({html.escape(plan_period)})</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>{_fmt_lines_html(done_text)}</td>
+          <td>{_fmt_lines_html(plan_text)}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>"""
+
+def generate_meeting_doc_hwpx(year, month, title_txt, date_txt, dept_txt, done_period, plan_period, done_text, plan_text):
+    lines = [
+        f"{title_txt} ({year}년 {month}월)",
+        f"일시: {date_txt}",
+        "목차: 1.감사정보팀 2.재난안전팀 3.전략기획팀 4.경영지원팀 5.재무회계팀 6.전략사업TF팀 7.시설사업본부 8.환경사업본부",
+        f"[{dept_txt}] □ 주요 현안 사항",
+        f"■ 실시사항 ({done_period})",
+    ]
+    for ln in str(done_text or "").splitlines():
+        if ln.strip():
+            lines.append(ln.strip())
+    lines.append(f"■ 예정사항 ({plan_period})")
+    for ln in str(plan_text or "").splitlines():
+        if ln.strip():
+            lines.append(ln.strip())
+    return _build_valid_owpml_hwpx_bytes(f"{title_txt} ({year}년 {month}월)", lines)
 
 def generate_hwpx_monthly_report(
     sel_month,
@@ -4836,7 +4974,7 @@ if menu == "📑 1. 운영일지·실험실 엑셀 업로드 ➜ 원본양식 �
 # -------------------------------------------------------------
 elif menu == "📊 2. 공공하수도시설 월간보고서 (HWPX) AI 자동편철 & 보관함":
     st.title("📊 공공하수처리시설 대행사업 월간보고서 (HWPX / 공식 인쇄 양식)")
-    tab_hw_w, tab_hw_a = st.tabs(["✍️ [작성·편집·인쇄] 월간보고서 전 부문 통합 작성대", "🗂️ [보관함] 월간보고서(HWPX·HTML) 영구 보관소"])
+    tab_hw_w, tab_mtg, tab_hw_a = st.tabs(["✍️ [작성·편집·인쇄] 월간보고서 전 부문 통합 작성대", "📋 [월간추진회의자료] 표지·목차·현안(1set) HWPX·PDF", "🗂️ [보관함] 월간보고서(HWPX·HTML) 영구 보관소"])
 
     with tab_hw_w:
         st.caption("🔒 10월 공식 월간보고서(단월본장 · 소규모 6개소 · 개인하수 11개소)의 모든 표·문구·서식을 오타 없이 100% 동일하게 구현했으며, 1번 운영일지 자동 연동 및 전 항목 직접 수정·인쇄·저장을 지원합니다.")
@@ -5179,6 +5317,7 @@ elif menu == "📊 2. 공공하수도시설 월간보고서 (HWPX) AI 자동편�
         priv_wq_rows_html = df_to_html_rows(ed_priv_wq, ["시설명", "공법", "구분", "BOD", "SS", "㎥/주", "㎥/일", "비고"])
         priv_task_rows_html = df_to_html_rows(ed_priv_tasks, ["연번", "시설명", "추진실적", "추진계획"])
 
+        st.session_state["last_rep_meta"] = {"year": sel_report_year, "month": sel_report_month, "perf_elec": perf_elec, "perf_mech": perf_mech, "perf_etc": perf_etc, "plan_text": plan_text}
         perf_elec_html = perf_elec.replace("\n", "<br>")
         perf_mech_html = perf_mech.replace("\n", "<br>")
         perf_etc_html = perf_etc.replace("\n", "<br>")
@@ -5431,6 +5570,112 @@ elif menu == "📊 2. 공공하수도시설 월간보고서 (HWPX) AI 자동편�
                     with open(os.path.join(HWPX_RECORD_DIR, fname_pdf), "wb") as f:
                         f.write(rep_pdf_bytes)
                 st.success(f"✅ {sel_report_month}월 월간보고서가 한글(HWPX), PDF, 인쇄용 HTML로 영구 보관함에 안전하게 저장되었습니다!")
+
+    with tab_mtg:
+        import calendar
+        st.subheader("📋 월간추진회의 보고자료 (표지·목차 + 환경사업본부-환경2팀 현안 1set)")
+        st.caption("월간보고서와 동일한 연·월 선택을 지원하며, 1페이지(표지·목차)와 2페이지(실시사항/예정사항 1set)를 미리보기·한글(HWPX)·PDF로 저장·다운로드합니다.")
+
+        mtg_store = load_meeting_docs_store()
+        mtg_key = f"{int(sel_report_year):04d}-{int(sel_report_month):02d}"
+        saved_mtg = mtg_store.get(mtg_key, {})
+
+        meta_cur = st.session_state.get("last_rep_meta", {})
+        default_done_lines = []
+        for blk_k in ["perf_elec", "perf_mech", "perf_etc"]:
+            raw_blk = str(meta_cur.get(blk_k, "") or "")
+            for ln in raw_blk.splitlines():
+                s_ln = ln.strip()
+                if s_ln and not s_ln.startswith(("○ 전기설비", "○ 기계설비", "○ 기타")):
+                    default_done_lines.append(s_ln if s_ln.startswith("○") else f"○ {s_ln}")
+        if not default_done_lines and os.path.exists(MAIN_WORK_LOG_DB):
+            built_tasks = build_monthly_report_tasks_from_logs(sel_report_year, sel_report_month)
+            if built_tasks:
+                for blk_k in ["elec", "mech", "etc"]:
+                    for ln in str(built_tasks.get(blk_k, "")).splitlines():
+                        s_ln = ln.strip()
+                        if s_ln:
+                            default_done_lines.append(s_ln if s_ln.startswith("○") else f"○ {s_ln}")
+
+        last_day_m = calendar.monthrange(int(sel_report_year), int(sel_report_month))[1]
+        next_m = 1 if int(sel_report_month) == 12 else int(sel_report_month) + 1
+        next_y = int(sel_report_year) + 1 if int(sel_report_month) == 12 else int(sel_report_year)
+        last_day_next = calendar.monthrange(next_y, next_m)[1]
+
+        default_done_txt = saved_mtg.get("done_items") or ("\n".join(default_done_lines) if default_done_lines else "○ 단월공공하수처리시설 및 소규모 6개소 정상 운영 및 점검")
+        default_plan_txt = saved_mtg.get("plan_items") or str(meta_cur.get("plan_text", "") or "○ 시설물 정기점검 및 수질 안정화 운영")
+
+        mc1, mc2, mc3 = st.columns(3)
+        with mc1:
+            mtg_title = st.text_input("표지 제목", value=saved_mtg.get("title", "월간추진회의 보고자료"), key="mtg_title_in")
+        with mc2:
+            mtg_date = st.text_input("표지 일자", value=saved_mtg.get("date_text", f"{int(sel_report_year):04d}. {int(sel_report_month):02d}. 26."), key="mtg_date_in")
+        with mc3:
+            mtg_dept = st.text_input("부서 헤더", value=saved_mtg.get("dept_header", "환경사업본부-환경2팀"), key="mtg_dept_in")
+
+        mp1, mp2 = st.columns(2)
+        with mp1:
+            mtg_done_period = st.text_input("실시사항 기간", value=saved_mtg.get("period_done", f"{int(sel_report_month)}.1~{int(sel_report_month)}.{last_day_m}."), key="mtg_done_p")
+        with mp2:
+            mtg_plan_period = st.text_input("예정사항 기간", value=saved_mtg.get("period_plan", f"{next_m}.1.~{next_m}.{last_day_next}."), key="mtg_plan_p")
+
+        md1, md2 = st.columns(2)
+        with md1:
+            mtg_done_txt = st.text_area("실시사항 (월간보고서 추진실적 자동 연동·수정 가능)", value=default_done_txt, height=210, key="mtg_done_ta")
+        with md2:
+            mtg_plan_txt = st.text_area("예정사항 (수정 가능)", value=default_plan_txt, height=210, key="mtg_plan_ta")
+
+        mtg_html = build_meeting_doc_html(
+            sel_report_year, sel_report_month, mtg_title, mtg_date, mtg_dept,
+            mtg_done_period, mtg_plan_period, mtg_done_txt, mtg_plan_txt
+        )
+        mtg_hwpx = generate_meeting_doc_hwpx(
+            sel_report_year, sel_report_month, mtg_title, mtg_date, mtg_dept,
+            mtg_done_period, mtg_plan_period, mtg_done_txt, mtg_plan_txt
+        )
+        mtg_pdf = generate_html_to_pdf_bytes(mtg_html)
+        mtg_is_pdf = mtg_pdf[:4] == b"%PDF"
+
+        mtg_base_fn = f"월간추진회의_보고자료_{int(sel_report_year)}년_{int(sel_report_month):02d}월"
+        mb1, mb2, mb3 = st.columns(3)
+        with mb1:
+            st.download_button(
+                "📥 한글(HWPX) 다운로드",
+                data=mtg_hwpx,
+                file_name=f"{mtg_base_fn}.hwpx",
+                mime="application/hwp+zip",
+                type="primary",
+                use_container_width=True,
+                key="dl_mtg_hwpx"
+            )
+        with mb2:
+            st.download_button(
+                f"📥 {'PDF' if mtg_is_pdf else '인쇄용(HTML)'} 다운로드",
+                data=mtg_pdf,
+                file_name=f"{mtg_base_fn}.{'pdf' if mtg_is_pdf else 'html'}",
+                mime="application/pdf" if mtg_is_pdf else "text/html",
+                type="primary",
+                use_container_width=True,
+                key="dl_mtg_pdf"
+            )
+        with mb3:
+            if st.button("💾 영구 저장 (코드 수정 후에도 유지)", type="primary", use_container_width=True, key="btn_save_mtg_persist"):
+                save_meeting_doc_record(sel_report_year, sel_report_month, {
+                    "title": mtg_title, "date_text": mtg_date, "dept_header": mtg_dept,
+                    "period_done": mtg_done_period, "period_plan": mtg_plan_period,
+                    "done_items": mtg_done_txt, "plan_items": mtg_plan_txt,
+                })
+                with open(os.path.join(HWPX_RECORD_DIR, sanitize_filename(f"{mtg_base_fn}.hwpx")), "wb") as f:
+                    f.write(mtg_hwpx)
+                with open(os.path.join(HWPX_RECORD_DIR, sanitize_filename(f"{mtg_base_fn}.html")), "w", encoding="utf-8") as f:
+                    f.write(mtg_html)
+                if mtg_is_pdf:
+                    with open(os.path.join(HWPX_RECORD_DIR, sanitize_filename(f"{mtg_base_fn}.pdf")), "wb") as f:
+                        f.write(mtg_pdf)
+                st.success(f"✅ {int(sel_report_year)}년 {int(sel_report_month)}월 월간추진회의자료가 영구 저장되었습니다.")
+
+        st.markdown("##### 🔍 미리보기 (1페이지: 표지·목차 / 2페이지: 환경사업본부-환경2팀 현안 1set)")
+        st.components.v1.html(mtg_html, height=860, scrolling=True)
 
     with tab_hw_a:
         st.subheader("🗂️ 월간보고서(HWPX · HTML) 영구 보관소 열람 및 관리")
