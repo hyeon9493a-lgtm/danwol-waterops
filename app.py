@@ -3597,7 +3597,7 @@ def _build_owpml_table_xml(headers, left_lines, right_lines):
     def _cell_paras(lines_list, is_hdr=False):
         ps = []
         para_id = "16" if is_hdr else "17"
-        char_id = "31" if is_hdr else "59"
+        char_id = "2" if is_hdr else "1"
         if not lines_list:
             lines_list = [""]
         for ln in lines_list:
@@ -3616,11 +3616,11 @@ def _build_owpml_table_xml(headers, left_lines, right_lines):
 
     hdr_row = (
         '<hp:tr>'
-        '<hp:tc name="" header="1" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
+        '<hp:tc name="" header="1" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21">'
         f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_paras([headers[0]], True)}</hp:subList>'
         '<hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="38471" height="2096"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/>'
         '</hp:tc>'
-        '<hp:tc name="" header="1" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
+        '<hp:tc name="" header="1" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21">'
         f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_paras([headers[1]], True)}</hp:subList>'
         '<hp:cellAddr colAddr="1" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="36773" height="2096"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/>'
         '</hp:tc>'
@@ -3628,11 +3628,11 @@ def _build_owpml_table_xml(headers, left_lines, right_lines):
     )
     body_row = (
         '<hp:tr>'
-        '<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
+        '<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21">'
         f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="TOP" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_paras(left_lines, False)}</hp:subList>'
         '<hp:cellAddr colAddr="0" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="38471" height="16567"/><hp:cellMargin left="510" right="510" top="566" bottom="141"/>'
         '</hp:tc>'
-        '<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
+        '<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21">'
         f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="TOP" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_paras(right_lines, False)}</hp:subList>'
         '<hp:cellAddr colAddr="1" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="36773" height="16567"/><hp:cellMargin left="510" right="510" top="566" bottom="141"/>'
         '</hp:tc>'
@@ -3641,7 +3641,7 @@ def _build_owpml_table_xml(headers, left_lines, right_lines):
     return (
         '<hp:p id="2147483648" paraPrIDRef="17" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">'
         '<hp:run charPrIDRef="31">'
-        '<hp:tbl id="2001" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="1" rowCnt="2" colCnt="2" cellSpacing="0" borderFillIDRef="3" noAdjust="0">'
+        '<hp:tbl id="2001" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="1" rowCnt="2" colCnt="2" cellSpacing="0" borderFillIDRef="21" noAdjust="0">'
         '<hp:sz width="75244" widthRelTo="ABSOLUTE" height="18663" heightRelTo="ABSOLUTE" protect="0"/>'
         '<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>'
         '<hp:outMargin left="141" right="141" top="141" bottom="141"/><hp:inMargin left="510" right="510" top="141" bottom="141"/>'
@@ -3650,6 +3650,7 @@ def _build_owpml_table_xml(headers, left_lines, right_lines):
     )
 
 def generate_meeting_doc_hwpx(year, month, title_txt, date_txt, dept_txt, done_period, plan_period, done_text, plan_text):
+    """미리보기(1페이지: 표지·목차 / 2페이지: 환경사업본부-환경2팀 현안 1set)와 100% 동일한 2페이지 구성 HWPX 생성"""
     done_lines = [ln.rstrip() for ln in str(done_text or "").splitlines() if ln.strip()]
     plan_lines = [ln.rstrip() for ln in str(plan_text or "").splitlines() if ln.strip()]
     base_bytes = _get_base_hwpx_template_bytes(None, month)
@@ -3662,6 +3663,7 @@ def generate_meeting_doc_hwpx(year, month, title_txt, date_txt, dept_txt, done_p
                 continue
             data = in_zip.read(item.filename)
             if item.filename == "Contents/section0.xml":
+                # 1페이지: 표지·목차
                 txt = data.decode("utf-8", errors="ignore")
                 sec_open_m = re.search(r"<\?xml[^>]*>\s*<hs:sec\b[^>]*>", txt, re.DOTALL)
                 sec_open = sec_open_m.group(0) if sec_open_m else '<hs:sec xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section">'
@@ -3676,40 +3678,44 @@ def generate_meeting_doc_hwpx(year, month, title_txt, date_txt, dept_txt, done_p
                         flags=re.DOTALL,
                     )
                 col_pr_xml = col_pr_m.group(0) if col_pr_m else ""
-                first_p = f'<hp:p id="0" paraPrIDRef="3" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="25">{sec_pr_xml}<hp:ctrl>{col_pr_xml}</hp:ctrl></hp:run></hp:p>'
+                first_p = f'<hp:p id="0" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="44">{sec_pr_xml}<hp:ctrl>{col_pr_xml}</hp:ctrl></hp:run></hp:p>'
 
                 toc_left = ["1.   감사정보팀   ", "2.   재난안전팀  ", "3.   전략기획팀", "4.   경영지원팀", "5.   재무회계팀", "6. 전략사업TF팀", "7. 시설사업본부", "8. 환경사업본부"]
                 toc_right = ["··············  "] * 8
-                toc_l_ps = "".join([f'<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="59"><hp:t>{_escape_hwp_xml(x)}</hp:t></hp:run></hp:p>' for x in toc_left])
-                toc_r_ps = "".join([f'<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="59"><hp:t>{_escape_hwp_xml(x)}</hp:t></hp:run></hp:p>' for x in toc_right])
+                toc_l_ps = "".join([f'<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="39"><hp:t>{_escape_hwp_xml(x)}</hp:t></hp:run></hp:p>' for x in toc_left])
+                toc_r_ps = "".join([f'<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="39"><hp:t>{_escape_hwp_xml(x)}</hp:t></hp:run></hp:p>' for x in toc_right])
 
                 toc_tbl = (
                     '<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">'
-                    '<hp:run charPrIDRef="59">'
-                    '<hp:tbl id="1998" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="0" rowCnt="2" colCnt="4" cellSpacing="0" borderFillIDRef="3" noAdjust="0">'
-                    '<hp:sz width="30576" widthRelTo="ABSOLUTE" height="22002" heightRelTo="ABSOLUTE" protect="0"/>'
+                    '<hp:run charPrIDRef="39">'
+                    '<hp:tbl id="1998" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="0" rowCnt="2" colCnt="4" cellSpacing="0" borderFillIDRef="21" noAdjust="0">'
+                    '<hp:sz width="30576" widthRelTo="ABSOLUTE" height="21221" heightRelTo="ABSOLUTE" protect="0"/>'
                     '<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>'
                     '<hp:outMargin left="283" right="283" top="283" bottom="283"/><hp:inMargin left="510" right="510" top="141" bottom="141"/>'
                     '<hp:tr>'
-                    '<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="1"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0"><hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="59"/></hp:p></hp:subList><hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="7362" height="2281"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/></hp:tc>'
-                    '<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0"><hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="31"><hp:t>목 차</hp:t></hp:run></hp:p></hp:subList><hp:cellAddr colAddr="1" rowAddr="0"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="15852" height="2281"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/></hp:tc>'
-                    '<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="1"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0"><hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="59"/></hp:p></hp:subList><hp:cellAddr colAddr="3" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="7362" height="2281"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/></hp:tc>'
+                    '<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="1"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0"><hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="39"/></hp:p></hp:subList><hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="7362" height="2281"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/></hp:tc>'
+                    '<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0"><hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="20"><hp:t>목 차</hp:t></hp:run></hp:p></hp:subList><hp:cellAddr colAddr="1" rowAddr="0"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="15852" height="2281"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/></hp:tc>'
+                    '<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="1"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0"><hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="39"/></hp:p></hp:subList><hp:cellAddr colAddr="3" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="7362" height="2281"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/></hp:tc>'
                     '</hp:tr>'
                     '<hp:tr>'
-                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{toc_l_ps}</hp:subList><hp:cellAddr colAddr="0" rowAddr="1"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="17269" height="18940"/><hp:cellMargin left="510" right="510" top="566" bottom="141"/></hp:tc>'
-                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{toc_r_ps}</hp:subList><hp:cellAddr colAddr="2" rowAddr="1"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="13307" height="18940"/><hp:cellMargin left="510" right="510" top="566" bottom="141"/></hp:tc>'
+                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{toc_l_ps}</hp:subList><hp:cellAddr colAddr="0" rowAddr="1"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="17269" height="18940"/><hp:cellMargin left="510" right="510" top="566" bottom="141"/></hp:tc>'
+                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{toc_r_ps}</hp:subList><hp:cellAddr colAddr="2" rowAddr="1"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="13307" height="18940"/><hp:cellMargin left="510" right="510" top="566" bottom="141"/></hp:tc>'
                     '</hp:tr>'
                     '</hp:tbl></hp:run></hp:p>'
                 )
 
                 cover_ps = (
-                    f'<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="31"><hp:t>{_escape_hwp_xml(title_txt)}</hp:t></hp:run></hp:p>'
+                    '<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="25"/></hp:p>'
+                    f'<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="44"><hp:t>{_escape_hwp_xml(title_txt)}</hp:t></hp:run></hp:p>'
+                    '<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="25"/></hp:p>'
                     + toc_tbl +
-                    f'<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="31"><hp:t>{_escape_hwp_xml(date_txt)}</hp:t></hp:run></hp:p>'
+                    '<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="25"/></hp:p>'
+                    f'<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="41"><hp:t>{_escape_hwp_xml(date_txt)}</hp:t></hp:run></hp:p>'
                 )
                 txt = f"{sec_open}{first_p}{cover_ps}</hs:sec>"
                 data = txt.encode("utf-8")
             elif item.filename == "Contents/section1.xml":
+                # 2페이지: 환경사업본부-환경2팀 현안 1set (section0 다음 새 구역으로 정확히 2페이지가 됨)
                 txt = data.decode("utf-8", errors="ignore")
                 sec_open_m = re.search(r"<\?xml[^>]*>\s*<hs:sec\b[^>]*>", txt, re.DOTALL)
                 sec_open = sec_open_m.group(0) if sec_open_m else '<hs:sec xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section">'
@@ -3724,17 +3730,17 @@ def generate_meeting_doc_hwpx(year, month, title_txt, date_txt, dept_txt, done_p
                         flags=re.DOTALL,
                     )
                 col_pr_xml = col_pr_m.group(0) if col_pr_m else ""
-                first_p = f'<hp:p id="0" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="31">{sec_pr_xml}<hp:ctrl>{col_pr_xml}</hp:ctrl></hp:run></hp:p>'
+                first_p = f'<hp:p id="0" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="46">{sec_pr_xml}<hp:ctrl>{col_pr_xml}</hp:ctrl></hp:run></hp:p>'
 
                 dept_tbl = (
                     '<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">'
-                    '<hp:run charPrIDRef="31">'
-                    '<hp:tbl id="1999" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="0" rowCnt="1" colCnt="1" cellSpacing="0" borderFillIDRef="3" noAdjust="0">'
+                    '<hp:run charPrIDRef="46">'
+                    '<hp:tbl id="1999" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="0" rowCnt="1" colCnt="1" cellSpacing="0" borderFillIDRef="7" noAdjust="0">'
                     '<hp:sz width="26688" widthRelTo="ABSOLUTE" height="2700" heightRelTo="ABSOLUTE" protect="0"/>'
                     '<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>'
                     '<hp:outMargin left="283" right="283" top="283" bottom="283"/><hp:inMargin left="510" right="510" top="141" bottom="141"/>'
-                    '<hp:tr><hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="3">'
-                    f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0"><hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="31"><hp:t>{_escape_hwp_xml(dept_txt)}</hp:t></hp:run></hp:p></hp:subList>'
+                    '<hp:tr><hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="7">'
+                    f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0"><hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="46"><hp:t>{_escape_hwp_xml(dept_txt)}</hp:t></hp:run></hp:p></hp:subList>'
                     '<hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="26688" height="2700"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/>'
                     '</hp:tc></hp:tr></hp:tbl></hp:run></hp:p>'
                 )
@@ -3747,15 +3753,12 @@ def generate_meeting_doc_hwpx(year, month, title_txt, date_txt, dept_txt, done_p
                 txt = f"{sec_open}{first_p}{dept_tbl}{sec_hdr_p}{tbl_xml}</hs:sec>"
                 data = txt.encode("utf-8")
             elif item.filename in ["Contents/section2.xml", "Contents/section3.xml"]:
+                # 빈 section2, section3는 제거하여 총 2페이지만 출력되도록 함
+                continue
+            elif item.filename == "Contents/content.hpf":
                 txt = data.decode("utf-8", errors="ignore")
-                sec_open_m = re.search(r"<\?xml[^>]*>\s*<hs:sec\b[^>]*>", txt, re.DOTALL)
-                sec_open = sec_open_m.group(0) if sec_open_m else '<hs:sec xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section">'
-                sec_pr_m = re.search(r"<hp:secPr\b.*?</hp:secPr>", txt, re.DOTALL)
-                col_pr_m = re.search(r"<hp:colPr\b[^>]*/>", txt, re.DOTALL)
-                sec_pr_xml = sec_pr_m.group(0) if sec_pr_m else ""
-                col_pr_xml = col_pr_m.group(0) if col_pr_m else ""
-                first_p = f'<hp:p id="0" paraPrIDRef="3" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="25">{sec_pr_xml}<hp:ctrl>{col_pr_xml}</hp:ctrl></hp:run></hp:p>'
-                txt = f"{sec_open}{first_p}</hs:sec>"
+                txt = re.sub(r'<opf:item id="section[23]"[^>]*/>', '', txt)
+                txt = re.sub(r'<opf:itemref idref="section[23]"[^>]*/>', '', txt)
                 data = txt.encode("utf-8")
             out_zip.writestr(item.filename, data, compress_type=item.compress_type)
     return out_buf.getvalue()
@@ -3959,6 +3962,180 @@ def get_inspection_db() -> pd.DataFrame:
     except Exception:
         return pd.DataFrame(columns=INSPECTION_DB_COLS)
 
+def normalize_inspection_photo_b64(raw_or_b64, target_w=640, target_h=440):
+    """업로드한 사진의 원본 해상도·비율이 달라도 항상 동일한 규격(640x440) 캔버스에 비율 유지 중앙 맞춤(레터박스)하여 미리보기·PDF·한글(HWPX) 모두 동일한 크기로 통일"""
+    if not raw_or_b64:
+        return "", None
+    try:
+        if isinstance(raw_or_b64, str):
+            raw_bytes = base64.b64decode(raw_or_b64)
+        else:
+            raw_bytes = raw_or_b64
+        img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+        # 비율 유지 축소 후 고정 크기(target_w x target_h) 흰색 배경 중앙 배치
+        img_copy = img.copy()
+        img_copy.thumbnail((target_w, target_h), Image.Resampling.LANCZOS)
+        canvas = Image.new("RGB", (target_w, target_h), (255, 255, 255))
+        paste_x = (target_w - img_copy.width) // 2
+        paste_y = (target_h - img_copy.height) // 2
+        canvas.paste(img_copy, (paste_x, paste_y))
+        out_io = io.BytesIO()
+        canvas.save(out_io, format="PNG")
+        norm_bytes = out_io.getvalue()
+        return base64.b64encode(norm_bytes).decode("utf-8"), norm_bytes
+    except Exception:
+        if isinstance(raw_or_b64, str):
+            return raw_or_b64, None
+        return base64.b64encode(raw_or_b64).decode("utf-8"), raw_or_b64
+
+def generate_inspection_doc_hwpx(
+    dot_date: str,
+    facility_name: str,
+    chemical_name: str,
+    qty_str: str,
+    inspector_with_seal: str,
+    remark_str: str,
+    total_str: str,
+    top_b64: str,
+    bottom_b64: str,
+    caption_str: str,
+) -> bytes:
+    """약품검수확인서 전용 A4 세로 한글(HWPX) 문서 생성 (상단·하단 사진 동일 고정 규격 110mm x 75mm 삽입)"""
+    _, top_png = normalize_inspection_photo_b64(top_b64, 640, 440) if top_b64 else ("", None)
+    _, bot_png = normalize_inspection_photo_b64(bottom_b64, 640, 440) if bottom_b64 else ("", None)
+    base_bytes = _get_base_hwpx_template_bytes(None, 11)
+    out_buf = io.BytesIO()
+
+    def _pic_xml(bin_id: str, inst_id: str, width_hu=31181, height_hu=21260):
+        # 110mm x 75mm 고정 규격 (31181 x 21260 HWPUNIT)
+        return (
+            f'<hp:pic id="{inst_id}" zOrder="0" numberingType="PICTURE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" href="" groupLevel="0" instid="{inst_id}" reverse="0">'
+            '<hp:offset x="0" y="0"/>'
+            f'<hp:orgSz width="{width_hu}" height="{height_hu}"/>'
+            f'<hp:curSz width="{width_hu}" height="{height_hu}"/>'
+            '<hp:flip horizontal="0" vertical="0"/>'
+            f'<hp:rotationInfo angle="0" centerX="{width_hu//2}" centerY="{height_hu//2}" rotateimage="1"/>'
+            '<hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:scaMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo>'
+            f'<hc:img binaryItemIDRef="{bin_id}" bright="0" contrast="0" effect="REAL_PIC" alpha="0"/>'
+            '<hp:imgRect><hc:pt0 x="0" y="0"/><hc:pt1 x="31181" y="0"/><hc:pt2 x="31181" y="21260"/><hc:pt3 x="0" y="21260"/></hp:imgRect>'
+            '<hp:imgClip left="0" right="31181" top="0" bottom="21260"/>'
+            '<hp:inMargin left="0" right="0" top="0" bottom="0"/>'
+            '<hp:imgDim dimwidth="31181" dimheight="21260"/>'
+            '<hp:effects/>'
+            f'<hp:sz width="{width_hu}" widthRelTo="ABSOLUTE" height="{height_hu}" heightRelTo="ABSOLUTE" protect="0"/>'
+            '<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>'
+            '<hp:outMargin left="0" right="0" top="0" bottom="0"/>'
+            '</hp:pic>'
+        )
+
+    def _cell_p(txt_val, para_id="16", char_id="1"):
+        esc = _escape_hwp_xml(txt_val)
+        if esc:
+            return f'<hp:p id="2147483648" paraPrIDRef="{para_id}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="{char_id}"><hp:t>{esc}</hp:t></hp:run></hp:p>'
+        return f'<hp:p id="2147483648" paraPrIDRef="{para_id}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="{char_id}"/></hp:p>'
+
+    with zipfile.ZipFile(io.BytesIO(base_bytes), "r") as in_zip, zipfile.ZipFile(out_buf, "w") as out_zip:
+        if "mimetype" in in_zip.namelist():
+            out_zip.writestr("mimetype", in_zip.read("mimetype"), compress_type=zipfile.ZIP_STORED)
+        for item in in_zip.infolist():
+            if item.filename == "mimetype":
+                continue
+            if item.filename in ["Contents/section1.xml", "Contents/section2.xml", "Contents/section3.xml"]:
+                continue
+            data = in_zip.read(item.filename)
+            if item.filename == "Contents/section0.xml":
+                txt = data.decode("utf-8", errors="ignore")
+                sec_open_m = re.search(r"<\?xml[^>]*>\s*<hs:sec\b[^>]*>", txt, re.DOTALL)
+                sec_open = sec_open_m.group(0) if sec_open_m else '<hs:sec xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section">'
+                sec_pr_m = re.search(r"<hp:secPr\b.*?</hp:secPr>", txt, re.DOTALL)
+                col_pr_m = re.search(r"<hp:colPr\b[^>]*/>", txt, re.DOTALL)
+                sec_pr_xml = sec_pr_m.group(0) if sec_pr_m else ""
+                if sec_pr_xml:
+                    sec_pr_xml = re.sub(
+                        r"<hp:pagePr\b.*?</hp:pagePr>",
+                        '<hp:pagePr landscape="NARROWLY" width="59528" height="84188" gutterType="LEFT_ONLY"><hp:margin header="2834" footer="2834" gutter="0" left="5669" right="5669" top="4252" bottom="4252"/></hp:pagePr>',
+                        sec_pr_xml,
+                        flags=re.DOTALL,
+                    )
+                col_pr_xml = col_pr_m.group(0) if col_pr_m else ""
+                first_p = f'<hp:p id="0" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="20">{sec_pr_xml}<hp:ctrl>{col_pr_xml}</hp:ctrl></hp:run></hp:p>'
+                title_p = '<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="20"><hp:t>약  품  검  수  확  인  서</hp:t></hp:run></hp:p>'
+
+                # 상단 정보 표 (전체폭 48188 HWPUNIT = 170mm)
+                col_ws = [7228, 11083, 7710, 6746, 9156, 6265]
+                hdr_names = ["날짜", "처리장명", "약품명", "수량(kg)", "현장검수자", "비고"]
+                row_vals = [dot_date, facility_name, chemical_name, qty_str, inspector_with_seal, remark_str]
+
+                r0_cells = "".join([
+                    f'<hp:tc name="" header="1" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21">'
+                    f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p(hdr_names[i], "16", "2")}</hp:subList>'
+                    f'<hp:cellAddr colAddr="{i}" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="{col_ws[i]}" height="2200"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
+                    for i in range(6)
+                ])
+                r1_cells = "".join([
+                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21">'
+                    f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p(row_vals[i], "16", "1")}</hp:subList>'
+                    f'<hp:cellAddr colAddr="{i}" rowAddr="1"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="{col_ws[i]}" height="2400"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
+                    for i in range(6)
+                ])
+                r2_cells = (
+                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p("합          계", "16", "2")}</hp:subList><hp:cellAddr colAddr="0" rowAddr="2"/><hp:cellSpan colSpan="3" rowSpan="1"/><hp:cellSz width="{sum(col_ws[:3])}" height="2200"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
+                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p(total_str, "16", "2")}</hp:subList><hp:cellAddr colAddr="3" rowAddr="2"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="{col_ws[3]}" height="2200"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
+                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p("", "16", "1")}</hp:subList><hp:cellAddr colAddr="4" rowAddr="2"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="{sum(col_ws[4:])}" height="2200"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
+                )
+                main_tbl = (
+                    '<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="1">'
+                    '<hp:tbl id="3001" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="0" rowCnt="3" colCnt="6" cellSpacing="0" borderFillIDRef="21" noAdjust="0">'
+                    '<hp:sz width="48188" widthRelTo="ABSOLUTE" height="6800" heightRelTo="ABSOLUTE" protect="0"/>'
+                    '<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>'
+                    '<hp:outMargin left="0" right="0" top="141" bottom="283"/><hp:inMargin left="141" right="141" top="141" bottom="141"/>'
+                    f'<hp:tr>{r0_cells}</hp:tr><hp:tr>{r1_cells}</hp:tr><hp:tr>{r2_cells}</hp:tr>'
+                    '</hp:tbl></hp:run></hp:p>'
+                )
+
+                top_cell_inner = (
+                    f'<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="1">{_pic_xml("BIN0001", "9001")}</hp:run></hp:p>'
+                    if top_png else _cell_p("상단 현장 납품 사진 미등록", "16", "1")
+                )
+                bot_cell_inner = (
+                    f'<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="1">{_pic_xml("BIN0002", "9002")}</hp:run></hp:p>'
+                    if bot_png else _cell_p("하단 현장입고 / 계근표 사진 미등록", "16", "1")
+                )
+
+                photo_tbl = (
+                    '<hp:p id="2147483648" paraPrIDRef="16" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="1">'
+                    '<hp:tbl id="3002" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="0" rowCnt="3" colCnt="2" cellSpacing="0" borderFillIDRef="21" noAdjust="0">'
+                    '<hp:sz width="48188" widthRelTo="ABSOLUTE" height="47600" heightRelTo="ABSOLUTE" protect="0"/>'
+                    '<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>'
+                    '<hp:outMargin left="0" right="0" top="141" bottom="141"/><hp:inMargin left="141" right="141" top="141" bottom="141"/>'
+                    f'<hp:tr><hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{top_cell_inner}</hp:subList><hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="48188" height="22600"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc></hp:tr>'
+                    f'<hp:tr><hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{bot_cell_inner}</hp:subList><hp:cellAddr colAddr="0" rowAddr="1"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="48188" height="22600"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc></hp:tr>'
+                    f'<hp:tr><hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p("사진설명", "16", "2")}</hp:subList><hp:cellAddr colAddr="0" rowAddr="2"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="8500" height="2400"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc>'
+                    f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="21"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{_cell_p(caption_str, "16", "2")}</hp:subList><hp:cellAddr colAddr="1" rowAddr="2"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="39688" height="2400"/><hp:cellMargin left="141" right="141" top="141" bottom="141"/></hp:tc></hp:tr>'
+                    '</hp:tbl></hp:run></hp:p>'
+                )
+
+                txt = f"{sec_open}{first_p}{title_p}{main_tbl}{photo_tbl}</hs:sec>"
+                data = txt.encode("utf-8")
+            elif item.filename == "Contents/content.hpf":
+                txt = data.decode("utf-8", errors="ignore")
+                txt = re.sub(r'<opf:item id="section[123]"[^>]*/>', '', txt)
+                txt = re.sub(r'<opf:itemref idref="section[123]"[^>]*/>', '', txt)
+                extra_manifest = ""
+                if top_png:
+                    extra_manifest += '<opf:item id="BIN0001" href="BinData/image1.png" media-type="image/png" isEmbeded="1"/>'
+                if bot_png:
+                    extra_manifest += '<opf:item id="BIN0002" href="BinData/image2.png" media-type="image/png" isEmbeded="1"/>'
+                if extra_manifest and "</opf:manifest>" in txt:
+                    txt = txt.replace("</opf:manifest>", extra_manifest + "</opf:manifest>", 1)
+                data = txt.encode("utf-8")
+            out_zip.writestr(item.filename, data, compress_type=item.compress_type)
+        if top_png:
+            out_zip.writestr("BinData/image1.png", top_png, compress_type=zipfile.ZIP_STORED)
+        if bot_png:
+            out_zip.writestr("BinData/image2.png", bot_png, compress_type=zipfile.ZIP_STORED)
+    return out_buf.getvalue()
+
 def build_inspection_doc_html(
     dot_date: str,
     facility_name: str,
@@ -3971,14 +4148,16 @@ def build_inspection_doc_html(
     bottom_b64: str,
     caption_str: str
 ) -> str:
+    norm_top_b64, _ = normalize_inspection_photo_b64(top_b64, 640, 440) if top_b64 else ("", None)
+    norm_bot_b64, _ = normalize_inspection_photo_b64(bottom_b64, 640, 440) if bottom_b64 else ("", None)
     top_html = (
-        f'<img src="data:image/png;base64,{top_b64}" style="max-width:100%; max-height:255px; object-fit:contain;" />'
-        if top_b64
+        f'<img src="data:image/png;base64,{norm_top_b64}" style="width:420px; height:260px; object-fit:contain; display:block; margin:0 auto;" />'
+        if norm_top_b64
         else '<div style="color:#64748b; font-size:12px;">상단 현장 납품 사진 미등록</div>'
     )
     bottom_html = (
-        f'<img src="data:image/png;base64,{bottom_b64}" style="max-width:100%; max-height:255px; object-fit:contain;" />'
-        if bottom_b64
+        f'<img src="data:image/png;base64,{norm_bot_b64}" style="width:420px; height:260px; object-fit:contain; display:block; margin:0 auto;" />'
+        if norm_bot_b64
         else '<div style="color:#64748b; font-size:12px;">하단 현장입고 / 계근표 사진 미등록</div>'
     )
     return f"""<!DOCTYPE html>
@@ -8518,7 +8697,9 @@ elif menu == "💊 7. 약품 단가·구매·사용 관리 및 약품검수확�
                 st.success(f"✅ [{dot_date_str} / {insp_chemical.strip()}] 검수확인서 저장 및 {insp_date_obj.year}년 약품구매 데이터 자동 반영이 완료되었습니다!")
 
         with col_pv:
-            st.markdown("##### 3. 약품검수확인서 문서 미리보기 & 인쇄/PDF 다운로드")
+            st.markdown("##### 3. 약품검수확인서 문서 미리보기 & 한글(HWPX) · PDF 다운로드")
+            norm_top_b64, _ = normalize_inspection_photo_b64(top_b64, 640, 440) if top_b64 else ("", None)
+            norm_bot_b64, _ = normalize_inspection_photo_b64(bottom_b64, 640, 440) if bottom_b64 else ("", None)
             doc_html = build_inspection_doc_html(
                 dot_date=dot_date_str,
                 facility_name=insp_facility.strip() or "단월공공하수처리시설",
@@ -8527,19 +8708,48 @@ elif menu == "💊 7. 약품 단가·구매·사용 관리 및 약품검수확�
                 inspector_with_seal=final_inspector_str,
                 remark_str=insp_remark,
                 total_str=insp_total.strip(),
-                top_b64=top_b64,
-                bottom_b64=bottom_b64,
+                top_b64=norm_top_b64,
+                bottom_b64=norm_bot_b64,
                 caption_str=final_caption
             )
-            st.components.v1.html(doc_html, height=740, scrolling=True)
-            st.download_button(
-                "📥 약품검수확인서 인쇄/PDF용 문서 다운로드 (.html)",
-                data=doc_html.encode("utf-8"),
-                file_name=sanitize_filename(f"약품검수확인서_{iso_date_str}_{insp_chemical.strip() or '약품'}.html"),
-                mime="text/html",
-                type="primary",
-                use_container_width=True
+            insp_hwpx_bytes = generate_inspection_doc_hwpx(
+                dot_date=dot_date_str,
+                facility_name=insp_facility.strip() or "단월공공하수처리시설",
+                chemical_name=insp_chemical.strip(),
+                qty_str=insp_qty.strip(),
+                inspector_with_seal=final_inspector_str,
+                remark_str=insp_remark,
+                total_str=insp_total.strip(),
+                top_b64=norm_top_b64,
+                bottom_b64=norm_bot_b64,
+                caption_str=final_caption
             )
+            insp_pdf_bytes = generate_html_to_pdf_bytes(doc_html)
+            insp_is_pdf = insp_pdf_bytes[:4] == b"%PDF"
+            insp_base_fn = sanitize_filename(f"약품검수확인서_{iso_date_str}_{insp_chemical.strip() or '약품'}")
+
+            st.components.v1.html(doc_html, height=740, scrolling=True)
+            idl1, idl2 = st.columns(2)
+            with idl1:
+                st.download_button(
+                    "📥 한글(HWPX) 다운로드",
+                    data=insp_hwpx_bytes,
+                    file_name=f"{insp_base_fn}.hwpx",
+                    mime="application/hwp+zip",
+                    type="primary",
+                    use_container_width=True,
+                    key="dl_insp_hwpx_btn"
+                )
+            with idl2:
+                st.download_button(
+                    f"📥 {'PDF' if insp_is_pdf else '인쇄용(HTML)'} 다운로드",
+                    data=insp_pdf_bytes,
+                    file_name=f"{insp_base_fn}.{'pdf' if insp_is_pdf else 'html'}",
+                    mime="application/pdf" if insp_is_pdf else "text/html",
+                    type="primary",
+                    use_container_width=True,
+                    key="dl_insp_pdf_btn"
+                )
 
         st.divider()
         st.markdown("##### 🗄️ 영구 저장된 약품검수확인서 목록")
